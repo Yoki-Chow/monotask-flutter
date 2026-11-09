@@ -268,12 +268,20 @@ class AppDatabase extends _$AppDatabase {
     await ensureReady();
     if (cycleDays <= 0) return 0;
     final cutoff = _nowMillis() - cycleDays * 24 * 60 * 60 * 1000;
-    return await transaction(() async {
-      final expired = await (select(taskItems)
-            ..where((t) =>
-                t.status.equalsValue(Status.trashed) &
-                t.trashedAt.isSmallerThanValue(cutoff)))
-          .get();
+    return _purgeWhere((t) =>
+        t.status.equalsValue(Status.trashed) &
+        t.trashedAt.isSmallerThanValue(cutoff));
+  }
+
+  /// 手动清空回收站（boxes.md trash）：同样先留痕再物理删。
+  Future<int> purgeAllTrashed() async {
+    await ensureReady();
+    return _purgeWhere((t) => t.status.equalsValue(Status.trashed));
+  }
+
+  Future<int> _purgeWhere(Expression<bool> Function($TaskItemsTable t) filter) {
+    return transaction(() async {
+      final expired = await (select(taskItems)..where(filter)).get();
       for (final item in expired) {
         await into(tombstones).insert(
           TombstonesCompanion.insert(
@@ -285,7 +293,7 @@ class AppDatabase extends _$AppDatabase {
           mode: InsertMode.insertOrReplace,
         );
       }
-      final ids = expired.map((i) => i.id).toList();
+      final ids = expired.map((i) => i.id).toSet();
       if (ids.isEmpty) return 0;
       await (delete(taskItems)..where((t) => t.id.isIn(ids))).go();
       return ids.length;

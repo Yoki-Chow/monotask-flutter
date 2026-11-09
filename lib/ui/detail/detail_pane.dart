@@ -1,0 +1,238 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
+
+import '../../db/app_database.dart';
+import '../../domain/enums.dart';
+import '../../domain/transition.dart';
+import '../shared/format.dart';
+
+/// 右栏详情：展示选中条目全字段，并承载状态迁移操作。
+/// 全局第二条删除路径（编辑详情页删除）在此（schema.md / boxes.md）。
+class DetailPane extends StatefulWidget {
+  final AppDatabase db;
+  final ValueNotifier<String?> itemId;
+
+  const DetailPane({super.key, required this.db, required this.itemId});
+
+  @override
+  State<DetailPane> createState() => _DetailPaneState();
+}
+
+class _DetailPaneState extends State<DetailPane> {
+  late final TransitionService _ts = TransitionService(widget.db);
+
+  static const _kindLabels = {
+    Kind.inbox: '收件',
+    Kind.project: '项目',
+    Kind.action: '行动',
+    Kind.someday: '未来可能会',
+    Kind.waiting: '等待',
+    Kind.reference: '参考资料',
+  };
+  static const _statusLabels = {
+    Status.inbox: '待判断',
+    Status.active: '进行中',
+    Status.completed: '已完成',
+    Status.archived: '已归档',
+    Status.trashed: '垃圾箱',
+  };
+
+  Future<void> _run(Future<void> Function() op) async {
+    await op();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    return ValueListenableBuilder<String?>(
+      valueListenable: widget.itemId,
+      builder: (context, id, _) {
+        if (id == null) {
+          return Center(
+            child: Text('点击条目查看详情', style: theme.textTheme.muted),
+          );
+        }
+        return StreamBuilder<TaskItem?>(
+          stream: widget.db.watchTaskItem(id),
+          builder: (context, snapshot) {
+            final item = snapshot.data;
+            if (item == null) {
+              return Center(
+                child: Text('条目已不存在', style: theme.textTheme.muted),
+              );
+            }
+            return SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      ShadBadge.secondary(
+                        child: Text(_kindLabels[item.kind] ?? item.kind.name),
+                      ),
+                      ShadBadge.outline(
+                        child:
+                            Text(_statusLabels[item.status] ?? item.status.name),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Text(item.title, style: theme.textTheme.h3),
+                  if (item.note != null && item.note!.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(item.note!, style: theme.textTheme.muted),
+                  ],
+                  const SizedBox(height: 12),
+                  ..._fields(context, item),
+                  const ShadSeparator.horizontal(),
+                  const SizedBox(height: 12),
+                  ..._actions(context, item),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  List<Widget> _fields(BuildContext context, TaskItem item) {
+    final theme = ShadTheme.of(context);
+    final rows = <(String, String)>[
+      if (item.scheduledAt != null) ('日程', scheduleLabel(item.scheduledAt!)),
+      if (item.recurrenceDays != null)
+        ('循环', '每 ${item.recurrenceDays} 天'),
+      if (item.estimatedMinutes != null)
+        ('估时', '${item.estimatedMinutes} 分钟'),
+    ];
+    return [
+      for (final (label, value) in rows)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 4),
+          child: Row(
+            children: [
+              Text('$label：', style: theme.textTheme.muted),
+              Text(value, style: theme.textTheme.small),
+            ],
+          ),
+        ),
+      if (item.parentID != null)
+        FutureBuilder<TaskItem?>(
+          future: widget.db.taskItemById(item.parentID!),
+          builder: (context, snap) {
+            final parent = snap.data;
+            if (parent == null) return const SizedBox.shrink();
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                children: [
+                  Text('所属项目：', style: theme.textTheme.muted),
+                  Text(parent.title, style: theme.textTheme.small),
+                ],
+              ),
+            );
+          },
+        ),
+    ];
+  }
+
+  List<Widget> _actions(BuildContext context, TaskItem item) {
+    final db = widget.db;
+    switch (item.status) {
+      case Status.active:
+        final isAction = item.kind == Kind.action;
+        return [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (isAction)
+                ShadButton(
+                  onPressed: () => _run(() async {
+                    final done = await _ts.complete(item.id);
+                    final mode = await db.metaGet('archiveMode');
+                    if (done.status == Status.completed && mode != 'manual') {
+                      await _ts.archive(item.id);
+                    }
+                  }),
+                  child: const Text('完成'),
+                ),
+              if (item.kind == Kind.someday)
+                ShadButton.secondary(
+                  onPressed: () => _run(() async {
+                    await _ts.toInbox(item.id);
+                    await _ts.classify(item.id, const ToAction());
+                  }),
+                  child: const Text('升级为行动'),
+                ),
+              if (isAction)
+                ShadButton.outline(
+                  onPressed: () => _run(() async {
+                    await _reschedule(item);
+                  }),
+                  child: Text(
+                    item.scheduledAt == null ? '设为今天' : '清除日程',
+                  ),
+                ),
+              ShadButton.ghost(
+                onPressed: () => _run(() => _ts.toInbox(item.id)),
+                child: const Text('回炉到收件箱'),
+              ),
+              ShadButton.destructive(
+                key: const Key('detailDelete'),
+                onPressed: () => _run(() => _ts.trash(item.id)),
+                child: const Text('移到垃圾箱'),
+              ),
+            ],
+          ),
+        ];
+      case Status.inbox:
+        return [
+          Text(
+            '收件条目：去「收集」页过判断卡，五选归类。',
+            style: ShadTheme.of(context).textTheme.muted,
+          ),
+        ];
+      case Status.completed:
+        return [
+          ShadButton(
+            onPressed: () => _run(() => _ts.archive(item.id)),
+            child: const Text('归档'),
+          ),
+        ];
+      case Status.archived:
+        return [
+          ShadButton.secondary(
+            onPressed: () => _run(() => _ts.restore(item.id)),
+            child: const Text('恢复原路'),
+          ),
+        ];
+      case Status.trashed:
+        return [
+          ShadButton.secondary(
+            onPressed: () => _run(() => _ts.toInbox(item.id)),
+            child: const Text('恢复到收件箱'),
+          ),
+        ];
+    }
+  }
+
+  Future<void> _reschedule(TaskItem item) async {
+    if (item.scheduledAt != null) {
+      await widget.db.updateItemFields(
+        item.id,
+        scheduledAt: const Value(null),
+      );
+      return;
+    }
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day, 9);
+    await widget.db.updateItemFields(
+      item.id,
+      scheduledAt: Value(today.millisecondsSinceEpoch),
+    );
+  }
+}

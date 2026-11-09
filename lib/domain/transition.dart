@@ -94,6 +94,7 @@ class TransitionService {
 
   /// 回炉 / 撤回共用端点：清 scheduledAt、脱离 parentID，trashed 清空。
   /// 撤回 = 归类的显式反向迁移（judge.md），回炉 = 活跃条目回 inbox（schema.md）。
+  /// 项目回炉时子行动挂载一并脱离（projects.md demote-to-inbox）。
   Future<TaskItem> toInbox(String id) async {
     await db.ensureReady();
     return db.transaction(() async {
@@ -111,6 +112,14 @@ class TransitionService {
         scheduledAt: const Value(null),
         trashedAt: const Value(null),
       );
+      if (item.kind == Kind.project) {
+        await db.customStatement(
+          'UPDATE task_items '
+          'SET parentID = NULL, hlc = ?, updatedAt = ? '
+          'WHERE parentID = ?',
+          [db.hlcClock.tick().value, _nowMillis(), id],
+        );
+      }
       return _reload(id);
     });
   }

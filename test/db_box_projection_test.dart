@@ -106,6 +106,23 @@ void main() {
     expect(updated.hlc != item.hlc, isTrue, reason: 'hlc 必须前进');
   });
 
+  test('项目回炉：kind/status 回收件箱、子行动挂载脱离且打 hlc', () async {
+    final project = await db.createItem(kind: Kind.project, title: 'P');
+    final child = await db.createItem(
+      kind: Kind.action,
+      title: 'C',
+      parentID: project.id,
+    );
+
+    final back = await ts.toInbox(project.id);
+
+    expect(back.kind, Kind.inbox);
+    expect(back.status, Status.inbox);
+    final reloadedChild = await db.taskItemById(child.id);
+    expect(reloadedChild!.parentID, isNull, reason: '子行动脱离挂载');
+    expect(reloadedChild.hlc != child.hlc, isTrue, reason: '脱离也是数据变更');
+  });
+
   test('种子数据：空库首跑种满、重复调用幂等', () async {
     await seedIfEmpty(db);
 

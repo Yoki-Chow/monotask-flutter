@@ -14,7 +14,8 @@ Future<void> seedIfEmpty(AppDatabase db) async {
   final ts = TransitionService(db);
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day, 9);
-  final day = (int d) => today.add(Duration(days: d)).millisecondsSinceEpoch;
+
+  int day(int d) => today.add(Duration(days: d)).millisecondsSinceEpoch;
 
   // 收件箱：待判断
   await db.captureInboxItem(

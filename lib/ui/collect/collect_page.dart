@@ -2,13 +2,15 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import 'judge_deck.dart';
 
-/// 收集页：收件箱列表 + 收集面板（标题必填、描述可选、草稿跨收起保留）。
-/// 常规启动不自动打开面板（collect.md 行为语义）。
+/// 收集页：收件箱列表 + 收集面板 + 判断卡组入口（collect.md / judge.md）。
+/// 常规启动不自动打开面板；收件箱为空时判断入口禁用。
 class CollectPage extends StatefulWidget {
   final AppDatabase db;
+  final void Function(String itemId) onOpenDetail;
 
-  const CollectPage({super.key, required this.db});
+  const CollectPage({super.key, required this.db, required this.onOpenDetail});
 
   @override
   State<CollectPage> createState() => _CollectPageState();
@@ -22,6 +24,11 @@ class _CollectPageState extends State<CollectPage> {
   final _note = TextEditingController();
   bool _panelOpen = false;
   bool _continuous = false;
+  bool _judging = false;
+
+  /// 判断队列：进入判断时冻结的收件箱快照（judge.md 确认即落库，
+  /// 判断中的新收集不插队，退出后回到列表可见）。
+  List<TaskItem> _judgeQueue = const [];
 
   @override
   void initState() {
@@ -56,27 +63,54 @@ class _CollectPageState extends State<CollectPage> {
   @override
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-          child: Row(
-            children: [
-              Text('收集', style: theme.textTheme.h2),
-              const Spacer(),
-              ShadButton.secondary(
-                key: const Key('openCapture'),
-                leading: const Icon(LucideIcons.plus, size: 16),
-                child: const Text('收集一条'),
-                onPressed: () => setState(() => _panelOpen = true),
+    return StreamBuilder<List<TaskItem>>(
+      stream: widget.db.watchInbox(),
+      builder: (context, snapshot) {
+        final items = snapshot.data ?? const <TaskItem>[];
+        if (_judging) {
+          return JudgeDeck(
+            db: widget.db,
+            queue: _judgeQueue,
+            onDone: () => setState(() => _judging = false),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: Row(
+                children: [
+                  Text('收集', style: theme.textTheme.h3),
+                  const Spacer(),
+                  ShadButton.outline(
+                    key: const Key('openJudge'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    leading: const Icon(LucideIcons.layers, size: 16),
+                    onPressed: items.isEmpty
+                        ? null
+                        : () => setState(() {
+                              _judgeQueue = List.of(items);
+                              _judging = true;
+                            }),
+                    child: const Text('判断'),
+                  ),
+                  const SizedBox(width: 8),
+                  ShadButton.secondary(
+                    key: const Key('openCapture'),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    leading: const Icon(LucideIcons.plus, size: 16),
+                    child: const Text('收集一条'),
+                    onPressed: () => setState(() => _panelOpen = true),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-        if (_panelOpen) _capturePanel(),
-        Expanded(child: _inboxList()),
-      ],
+            ),
+            if (_panelOpen) _capturePanel(),
+            Expanded(child: _inboxList(items)),
+          ],
+        );
+      },
     );
   }
 
@@ -144,38 +178,36 @@ class _CollectPageState extends State<CollectPage> {
     );
   }
 
-  Widget _inboxList() {
+  Widget _inboxList(List<TaskItem> items) {
     final theme = ShadTheme.of(context);
-    return StreamBuilder<List<TaskItem>>(
-      stream: widget.db.watchInbox(),
-      builder: (context, snapshot) {
-        final items = snapshot.data ?? const <TaskItem>[];
-        if (items.isEmpty) {
-          return Center(
-            child: Text('收件箱是空的', style: theme.textTheme.muted),
-          );
-        }
-        return ListView.separated(
-          key: const Key('inboxList'),
-          itemCount: items.length,
-          separatorBuilder: (_, _) => ShadSeparator.horizontal(
-            color: theme.colorScheme.border,
+    if (items.isEmpty) {
+      return Center(
+        child: Text('收件箱是空的', style: theme.textTheme.muted),
+      );
+    }
+    return ListView.separated(
+      key: const Key('inboxList'),
+      itemCount: items.length,
+      separatorBuilder: (_, _) => ShadSeparator.horizontal(
+        color: theme.colorScheme.border,
+      ),
+      itemBuilder: (context, index) {
+        final item = items[index];
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => widget.onOpenDetail(item.id),
+          child: Padding(
+            key: Key('inbox-item-${item.id}'),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(item.title, style: theme.textTheme.list),
+                if (item.note != null)
+                  Text(item.note!, style: theme.textTheme.muted),
+              ],
+            ),
           ),
-          itemBuilder: (context, index) {
-            final item = items[index];
-            return Padding(
-              key: Key('inbox-item-${item.id}'),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(item.title, style: theme.textTheme.list),
-                  if (item.note != null)
-                    Text(item.note!, style: theme.textTheme.muted),
-                ],
-              ),
-            );
-          },
         );
       },
     );
