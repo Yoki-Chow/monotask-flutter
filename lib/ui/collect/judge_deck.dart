@@ -2,7 +2,9 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
+import '../shared/tag_picker.dart';
 
 /// 判断卡组（judge.md）：逐张过卡五选归类，确认即落库。
 /// 队列是进入判断时的快照，判断中新收集不插队，退出后可见。
@@ -25,10 +27,15 @@ class JudgeDeck extends StatefulWidget {
 
 class _JudgeDeckState extends State<JudgeDeck> {
   late final TransitionService _ts = TransitionService(widget.db);
+  late final TagService _tags = TagService(widget.db);
   int _index = 0;
   final List<String> _undo = [];
   List<TaskItem> _projects = const [];
   bool _picking = false;
+
+  /// 当前卡已选标签：仅归类到行动 / 项目子行动时落库；
+  /// 跳过与非行动目标不保留（tags.md）。
+  Set<String> _selectedTags = {};
 
   @override
   void initState() {
@@ -39,6 +46,7 @@ class _JudgeDeckState extends State<JudgeDeck> {
   }
 
   void _advance() {
+    setState(() => _selectedTags = {});
     if (_index + 1 >= widget.queue.length) {
       widget.onDone();
     } else {
@@ -48,6 +56,10 @@ class _JudgeDeckState extends State<JudgeDeck> {
 
   Future<void> _classify(String id, ClassifyTarget target) async {
     await _ts.classify(id, target);
+    if (_selectedTags.isNotEmpty &&
+        (target is ToAction || target is ToProjectAction)) {
+      await _tags.attachTags(id, _selectedTags.toList());
+    }
     _undo.add(id);
     _advance();
   }
@@ -147,6 +159,28 @@ class _JudgeDeckState extends State<JudgeDeck> {
                     ],
                   ),
               ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  ShadButton.outline(
+                    key: const Key('judgeTagsToggle'),
+                    leading: const Icon(LucideIcons.tag, size: 16),
+                    onPressed: () async {
+                      final picked = await showTagPicker(
+                        context,
+                        db: widget.db,
+                        initiallySelected: _selectedTags,
+                      );
+                      if (picked != null) {
+                        setState(() => _selectedTags = picked);
+                      }
+                    },
+                    child: Text(
+                      _selectedTags.isEmpty ? '标签' : '标签 · ${_selectedTags.length}',
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               ShadSeparator.horizontal(color: theme.colorScheme.border),
               const SizedBox(height: 12),

@@ -4,8 +4,10 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 import '../../domain/enums.dart';
+import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/format.dart';
+import '../shared/tag_picker.dart';
 
 /// 右栏详情：展示选中条目全字段，并承载状态迁移操作。
 /// 全局第二条删除路径（编辑详情页删除）在此（schema.md / boxes.md）。
@@ -21,6 +23,7 @@ class DetailPane extends StatefulWidget {
 
 class _DetailPaneState extends State<DetailPane> {
   late final TransitionService _ts = TransitionService(widget.db);
+  late final TagService _tags = TagService(widget.db);
 
   static const _kindLabels = {
     Kind.inbox: '收件',
@@ -87,6 +90,8 @@ class _DetailPaneState extends State<DetailPane> {
                   ],
                   const SizedBox(height: 12),
                   ..._fields(context, item),
+                  if (item.kind == Kind.action || item.kind == Kind.project)
+                    _tagSection(context, item),
                   const ShadSeparator.horizontal(),
                   const SizedBox(height: 12),
                   ..._actions(context, item),
@@ -137,6 +142,82 @@ class _DetailPaneState extends State<DetailPane> {
           },
         ),
     ];
+  }
+
+  /// 标签区（tags.md）：仅行动与项目有；收件 / 未来可能会 / 参考资料无入口。
+  /// 编辑 = 打开共用选择器，确认后立即落差异（新增挂载、取消摘除）。
+  Widget _tagSection(BuildContext context, TaskItem item) {
+    final theme = ShadTheme.of(context);
+    return Padding(
+      key: const Key('detailTags'),
+      padding: const EdgeInsets.only(top: 4, bottom: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text('标签', style: theme.textTheme.muted),
+              const Spacer(),
+              ShadButton.ghost(
+                key: const Key('detailTagsEdit'),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                onPressed: () async {
+                  final current =
+                      (await widget.db.tagsForItem(item.id))
+                          .map((t) => t.id)
+                          .toSet();
+                  final picked = await showTagPicker(
+                    context,
+                    db: widget.db,
+                    initiallySelected: current,
+                  );
+                  if (picked == null) return;
+                  final added = picked.difference(current);
+                  final removed = current.difference(picked);
+                  if (added.isNotEmpty) {
+                    await _tags.attachTags(item.id, added.toList());
+                  }
+                  for (final tagID in removed) {
+                    await _tags.detachTag(item.id, tagID);
+                  }
+                },
+                child: const Text('编辑'),
+              ),
+            ],
+          ),
+          StreamBuilder<List<Tag>>(
+            stream: widget.db.watchTags(),
+            builder: (context, allSnap) {
+              final byId = {
+                for (final t in allSnap.data ?? const <Tag>[]) t.id: t,
+              };
+              return StreamBuilder<List<Tag>>(
+                stream: widget.db.watchTagsForItem(item.id),
+                builder: (context, snap) {
+                  final tags = snap.data ?? const <Tag>[];
+                  if (tags.isEmpty) {
+                    return Text('未打标签', style: theme.textTheme.small);
+                  }
+                  return Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Wrap(
+                      spacing: 4,
+                      runSpacing: 4,
+                      children: [
+                        for (final t in tags)
+                          ShadBadge.secondary(
+                            child: Text(tagDisplayPath(t, byId)),
+                          ),
+                      ],
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ],
+      ),
+    );
   }
 
   List<Widget> _actions(BuildContext context, TaskItem item) {

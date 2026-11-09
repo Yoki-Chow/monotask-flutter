@@ -327,7 +327,17 @@ class AppDatabase extends _$AppDatabase {
     return q.map((row) => row.readTable(tags)).get();
   }
 
-  /// 存活标签全量（两级分组在 UI 层组装）。
+  /// 存活标签全量（一次性查询；两级分组在 UI 层组装）。
+  Future<List<Tag>> allTags() {
+    final q = select(tags)
+      ..where((t) => t.deleted.equals(false))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.isGroup, mode: OrderingMode.desc),
+        (t) => OrderingTerm(expression: t.name),
+      ]);
+    return q.get();
+  }
+
   Stream<List<Tag>> watchTags() {
     final q = select(tags)
       ..where((t) => t.deleted.equals(false))

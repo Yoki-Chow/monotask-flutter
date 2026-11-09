@@ -4,11 +4,13 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
+import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
 
 /// 全 UI 主环取证：判断归类 → 盒子 → 完成 → 归档 / 恢复，删除两路径，
-/// 项目新建/子行动/降级，设置主题切换（features/judge|actions|projects|boxes|settings.md）。
+/// 项目新建/子行动/降级，设置主题切换，全局搜索
+/// （features/judge|actions|projects|boxes|settings|search.md）。
 void main() {
   late AppDatabase db;
   late ValueNotifier<ThemeMode> themeMode;
@@ -19,16 +21,18 @@ void main() {
   });
 
   tearDown(() async {
-    try {
-      await db.close();
-    } catch (_) {}
+    // 失败路径上 App 仍挂载时 close() 会永等（见 closeDb 注释），
+    // tearDown 里 fire-and-forget，别拖死整个 suite。
+    db.close().catchError((_) {}).ignore();
   });
 
-  /// 测试体收尾：把假时钟推过 drift stream 缓存的 grace-period 再关库，
-  /// 否则 close() 在 fake async 下等一个永不到达的时刻而挂起。
+  /// 测试体收尾：先卸载整棵 App（切断 drift stream 的活跃订阅，否则
+  /// 写库后的再订阅会让 close() 在 fake async 下等一个永不到达的时刻），
+  /// 再把假时钟推过 drift stream 缓存的 grace-period 后关库。
   /// 注意：DB 侧断言一律用一次性查询（taskItemById / searchItems），
   /// 不要 `await db.watchX().first`——first 取消订阅会让后续 pump 永久卡死。
   Future<void> closeDb(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     try {
@@ -81,37 +85,30 @@ void main() {
     await tester.tap(find.byKey(const Key('openJudge')));
     await tester.pump();
 
-    // 队列 LIFO：最新在前 = 去回收站 → 去等待 → 去行动
     expect(find.byKey(const Key('judgeCard')), findsOneWidget);
     expect(find.text('去回收站'), findsOneWidget);
 
-    // 跳过：第一张不动状态
     await tester.tap(find.byKey(const Key('judgeSkip')));
     await tester.pump();
     expect(find.text('去等待'), findsOneWidget, reason: '跳过推进到下一张');
 
-    // 等待 → 归类行动
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await tester.pump();
     expect(find.text('去行动'), findsOneWidget);
 
-    // 撤回：去等待回队首
     await tester.tap(find.byKey(const Key('judgeUndo')));
     await tester.pump();
     expect(find.text('去等待'), findsOneWidget, reason: '撤回后卡片回队首');
 
-    // 再归类等待，然后最后一张进垃圾箱（删除路径一）
     await tester.tap(find.byKey(const Key('judgeToWaiting')));
     await tester.pump();
     expect(find.text('去行动'), findsOneWidget);
     await tester.tap(find.byKey(const Key('judgeToTrash')));
     await settle(tester);
 
-    // 判断结束自动退出：收件箱剩被跳过的「去回收站」
     expect(find.byKey(const Key('judgeCard')), findsNothing);
     expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类');
 
-    // 主环内没有留下行动项；等待中分段有「去等待」
     await go(tester, '行动');
     expect(find.text('行动列表是空的'), findsOneWidget,
         reason: '去行动进的是垃圾箱，行动页应空');
@@ -119,13 +116,11 @@ void main() {
     await settle(tester);
     expect(find.text('去等待'), findsOneWidget);
 
-    // 沉淀 → 回收站有「去行动」（进垃圾箱的是最后一张）
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxTrash')));
     await settle(tester);
     expect(find.text('去行动'), findsOneWidget, reason: '判断选垃圾箱 = 删除路径一');
 
-    // 被跳过的「去回收站」仍在收件箱：再次判断归类行动，落行动页
     await go(tester, '收集');
     await tester.tap(find.byKey(const Key('openJudge')));
     await tester.pump();
@@ -222,7 +217,6 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('projectChildren')), findsOneWidget);
     expect(find.text('量尺寸'), findsOneWidget);
-    // DB 侧断言用一次性查询（watch 流断言见 closeDb 注释）
     final project = (await db.searchItems('装修'))
         .singleWhere((p) => p.kind == Kind.project);
     final child = (await db.searchItems('量尺寸')).single;
@@ -269,6 +263,123 @@ void main() {
     expect(find.text('买牛奶'), findsOneWidget, reason: '收件命中');
     expect(find.text('续订牛奶配送'), findsOneWidget, reason: '归档命中');
     expect(find.text('牛奶盒子丢掉'), findsNothing, reason: '垃圾箱不进搜索');
+    await closeDb(tester);
+  });
+
+  testWidgets('判断卡打标签：多选确认落库、模糊搜索命中、跳过与非行动目标不保留（tags.md 判据 1/2）', (tester) async {
+    final tagSvc = TagService(db);
+    final home = await tagSvc.createTag(name: '在家中');
+    final energy = await tagSvc.createTag(name: '精力充沛时');
+
+    await db.captureInboxItem(title: '去跳过的');
+    await db.captureInboxItem(title: '去等待的');
+    await db.captureInboxItem(title: '去行动的');
+    await pinOrder(['去跳过的', '去等待的', '去行动的']); // 队列：去行动的 → 去等待的 → 去跳过的
+
+    await pumpApp(tester);
+    await go(tester, '收集');
+    await tester.tap(find.byKey(const Key('openJudge')));
+    await tester.pump();
+
+    // 第一张（去行动的）：选择器模糊搜索「家」只命中 #在家中
+    await tester.tap(find.byKey(const Key('judgeTagsToggle')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('tagPickerSearch')), '家');
+    await tester.pump();
+    expect(find.byKey(Key('tagOption-${home.id}')), findsOneWidget, reason: '模糊命中 #在家中');
+    expect(find.byKey(Key('tagOption-${energy.id}')), findsNothing, reason: '「家」过滤掉 #精力充沛时');
+
+    // 清空搜索后两个都可见，多选两个并确认
+    await tester.enterText(find.byKey(const Key('tagPickerSearch')), '');
+    await tester.pump();
+    await tester.tap(find.byKey(Key('tagOption-${home.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(Key('tagOption-${energy.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    expect(find.byKey(Key('tagOption-${home.id}')), findsNothing, reason: '确认关闭选择器');
+
+    await tester.tap(find.byKey(const Key('judgeToAction')));
+    await settle(tester);
+
+    // 第二张（去等待的）：上一张的选择不带到本张；选了标签但归类等待 → 不落库
+    await tester.tap(find.byKey(const Key('judgeTagsToggle')));
+    await settle(tester);
+    expect(find.byKey(Key('pickedTag-${home.id}')), findsNothing, reason: '跳转下一张后选择清空');
+    await tester.tap(find.byKey(Key('tagOption-${home.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeToWaiting')));
+    await settle(tester);
+
+    // 第三张（去跳过的）：选标签后跳过 → 不落库且推进
+    await tester.tap(find.byKey(const Key('judgeTagsToggle')));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('tagOption-${home.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeSkip')));
+    await settle(tester);
+    expect(find.byKey(const Key('judgeCard')), findsNothing, reason: '最后一张跳过后队列结束');
+
+    final byTitle = await db.searchItems('的');
+    final action = byTitle.singleWhere((i) => i.title == '去行动的');
+    final waiting = byTitle.singleWhere((i) => i.title == '去等待的');
+    final skipped = byTitle.singleWhere((i) => i.title == '去跳过的');
+    expect(
+      (await db.tagsForItem(action.id)).map((t) => t.name).toSet(),
+      {'在家中', '精力充沛时'},
+      reason: '判断归类行动 + 已选标签 → 落库携带 2 个标签',
+    );
+    expect(await db.tagsForItem(waiting.id), isEmpty, reason: '等待不可挂标签');
+    expect(await db.tagsForItem(skipped.id), isEmpty, reason: '跳过不保留');
+    await closeDb(tester);
+  });
+
+  testWidgets('详情页标签：行动可挂可摘、显示 #组/标签；收件条目无打标签入口（tags.md 判据 5）', (tester) async {
+    final tagSvc = TagService(db);
+    final work = await tagSvc.createTag(name: '工作', isGroup: true);
+    await tagSvc.createTag(name: '深排', parentID: work.id);
+    final action = await db.createItem(kind: Kind.action, title: '浇花');
+    await db.captureInboxItem(title: '想学陶艺');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.text('浇花'));
+    await settle(tester);
+    expect(find.byKey(const Key('detailTags')), findsOneWidget, reason: '行动详情有标签区');
+
+    // 挂 #工作/深排
+    await tester.tap(find.byKey(const Key('detailTagsEdit')));
+    await settle(tester);
+    final deep = (await db.allTags()).singleWhere((t) => t.name == '深排');
+    await tester.tap(find.byKey(Key('tagOption-${deep.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await settle(tester);
+    expect((await db.tagsForItem(action.id)).map((t) => t.id), [deep.id]);
+    expect(find.text('#工作/深排'), findsOneWidget, reason: '组内子标签全路径显示');
+
+    // 摘掉
+    await tester.tap(find.byKey(const Key('detailTagsEdit')));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('tagOption-${deep.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await settle(tester);
+    expect(await db.tagsForItem(action.id), isEmpty, reason: '取消选择即摘除');
+
+    // 收件条目详情无标签入口
+    await go(tester, '收集');
+    await tester.tap(find.text('想学陶艺'));
+    await settle(tester);
+    expect(find.byKey(const Key('detailTags')), findsNothing, reason: '收件不承载标签');
     await closeDb(tester);
   });
 }
