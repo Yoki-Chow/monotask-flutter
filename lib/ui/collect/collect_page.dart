@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../shared/search_field.dart';
 import 'judge_deck.dart';
 
 /// 收集页：收件箱列表 + 收集面板 + 判断卡组入口（collect.md / judge.md）。
@@ -25,6 +26,9 @@ class _CollectPageState extends State<CollectPage> {
   bool _panelOpen = false;
   bool _continuous = false;
   bool _judging = false;
+
+  /// 局部搜索（search.md 组件统一）：与全局搜索同一 SearchField + 匹配规则。
+  String _query = '';
 
   /// 判断队列：进入判断时冻结的收件箱快照（judge.md 确认即落库，
   /// 判断中的新收集不插队，退出后回到列表可见）。
@@ -107,7 +111,22 @@ class _CollectPageState extends State<CollectPage> {
               ),
             ),
             if (_panelOpen) _capturePanel(),
-            Expanded(child: _inboxList(items)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: SizedBox(
+                width: 220,
+                child: SearchField(
+                  key: const Key('inboxSearch'),
+                  placeholder: '搜索收件箱',
+                  onChanged: (v) => setState(() => _query = v),
+                ),
+              ),
+            ),
+            Expanded(
+              child: _inboxList(
+                items.where((i) => matchesQuery(i, _query)).toList(),
+              ),
+            ),
           ],
         );
       },

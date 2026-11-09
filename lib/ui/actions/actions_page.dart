@@ -6,6 +6,7 @@ import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/item_tile.dart';
+import '../shared/search_field.dart';
 import '../shared/tag_picker.dart';
 
 /// 行动页：行动/等待中分段 + 完成即出列 + 标签筛选 + 全局搜索入口（actions.md / search.md）。
@@ -28,6 +29,20 @@ class _ActionsPageState extends State<ActionsPage> {
   String? _tagFilterID;
   Set<String>? _resolvedTagIDs;
 
+  /// 搜索模式筛选（search.md filters）：事务类型 + 标签。
+  Kind? _searchKind;
+  String? _searchTagID;
+  Set<String>? _resolvedSearchTagIDs;
+
+  static const _kindOptions = <Kind, String>{
+    Kind.inbox: '收件',
+    Kind.action: '行动',
+    Kind.project: '项目',
+    Kind.someday: '未来可能会',
+    Kind.waiting: '等待',
+    Kind.reference: '参考资料',
+  };
+
   @override
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
@@ -42,9 +57,9 @@ class _ActionsPageState extends State<ActionsPage> {
               const Spacer(),
               SizedBox(
                 width: 150,
-                child: ShadInput(
+                child: SearchField(
                   key: const Key('globalSearch'),
-                  placeholder: const Text('搜索全部'),
+                  placeholder: '搜索全部',
                   onChanged: (v) => setState(() => _query = v),
                 ),
               ),
@@ -85,11 +100,66 @@ class _ActionsPageState extends State<ActionsPage> {
               },
             ),
           ),
+        if (_query.trim().isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                _kindChip(null, '全部'),
+                for (final entry in _kindOptions.entries)
+                  _kindChip(entry.key, entry.value),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: TagFilterRow(
+              db: widget.db,
+              keyPrefix: 'searchTag',
+              selectedTagID: _searchTagID,
+              onPick: (id) async {
+                if (id == null) {
+                  setState(() {
+                    _searchTagID = null;
+                    _resolvedSearchTagIDs = null;
+                  });
+                  return;
+                }
+                final resolved = await TagService(widget.db).filterTagIDs(id);
+                setState(() {
+                  _searchTagID = id;
+                  _resolvedSearchTagIDs = resolved;
+                });
+              },
+            ),
+          ),
+        ],
         Expanded(
           child: _query.trim().isEmpty ? _boxList() : _searchResults(),
         ),
       ],
     );
+  }
+
+  Widget _kindChip(Kind? kind, String label) {
+    final selected = _searchKind == kind;
+    return selected
+        ? ShadButton.secondary(
+            key: Key(
+              'searchKind-${kind == null ? 'all' : kind.name}',
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            onPressed: () {},
+            child: Text(label),
+          )
+        : ShadButton.ghost(
+            key: Key('searchKind-${kind == null ? 'all' : kind.name}'),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            onPressed: () => setState(() => _searchKind = kind),
+            child: Text(label),
+          );
   }
 
   Widget _segment(String label, bool active) {
@@ -150,7 +220,11 @@ class _ActionsPageState extends State<ActionsPage> {
 
   Widget _searchResults() {
     return FutureBuilder<List<TaskItem>>(
-      future: widget.db.searchItems(_query.trim()),
+      future: widget.db.searchItems(
+        _query.trim(),
+        kind: _searchKind,
+        tagIDs: _resolvedSearchTagIDs,
+      ),
       builder: (context, snapshot) {
         final items = snapshot.data ?? const <TaskItem>[];
         if (items.isEmpty) {

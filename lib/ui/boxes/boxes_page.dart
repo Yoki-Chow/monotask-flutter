@@ -5,6 +5,7 @@ import '../../db/app_database.dart';
 import '../../domain/transition.dart';
 import '../shared/format.dart';
 import '../shared/item_tile.dart';
+import '../shared/search_field.dart';
 
 enum _Section { home, someday, reference, archive, trash, review, stats }
 
@@ -23,6 +24,9 @@ class BoxesPage extends StatefulWidget {
 class _BoxesPageState extends State<BoxesPage> {
   late final TransitionService _ts = TransitionService(widget.db);
   _Section _section = _Section.home;
+
+  /// 归档检索（archive.md / search.md 组件统一）：与全局搜索同一组件与匹配规则。
+  String _archiveQuery = '';
 
   @override
   Widget build(BuildContext context) {
@@ -185,7 +189,10 @@ class _BoxesPageState extends State<BoxesPage> {
     return StreamBuilder<List<TaskItem>>(
       stream: widget.db.watchArchived(),
       builder: (context, snapshot) {
-        final items = snapshot.data ?? const <TaskItem>[];
+        final all = snapshot.data ?? const <TaskItem>[];
+        final items = all
+            .where((i) => matchesQuery(i, _archiveQuery))
+            .toList();
         if (items.isEmpty) {
           return Center(child: Text('归档是空的', style: theme.textTheme.muted));
         }
@@ -196,6 +203,17 @@ class _BoxesPageState extends State<BoxesPage> {
         return ListView(
           key: const Key('archiveList'),
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: SizedBox(
+                width: 220,
+                child: SearchField(
+                  key: const Key('archiveSearch'),
+                  placeholder: '搜索归档',
+                  onChanged: (v) => setState(() => _archiveQuery = v),
+                ),
+              ),
+            ),
             for (final entry in groups.entries)
               ...[
                 Padding(

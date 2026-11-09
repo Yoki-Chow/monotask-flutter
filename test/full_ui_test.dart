@@ -7,6 +7,8 @@ import 'package:monotask/domain/enums.dart';
 import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/detail/detail_pane.dart';
+import 'package:monotask/ui/shared/search_field.dart';
 
 /// 全 UI 主环取证：判断归类 → 盒子 → 完成 → 归档 / 恢复，删除两路径，
 /// 项目新建/子行动/降级，设置主题切换，全局搜索
@@ -464,6 +466,97 @@ void main() {
     await settle(tester);
     expect(find.text('装修项目'), findsOneWidget, reason: '挂 #工作 的项目命中');
     expect(find.text('生活项目'), findsNothing, reason: '未挂的被滤掉');
+    await closeDb(tester);
+  });
+
+  testWidgets('全局搜索：类型筛选、标签筛选、结果无直接操作、点结果进详情（search.md 判据 2/3/4）', (tester) async {
+    final tagSvc = TagService(db);
+    final home = await tagSvc.createTag(name: '在家中');
+    await db.captureInboxItem(title: '牛奶收件');
+    final taggedAction = await db.createItem(kind: Kind.action, title: '牛奶行动');
+    await tagSvc.attachTags(taggedAction.id, [home.id]);
+    await db.createItem(kind: Kind.action, title: '牛奶行动乙');
+    await db.createItem(kind: Kind.project, title: '牛奶项目');
+    final trashedItem = await db.createItem(kind: Kind.action, title: '牛奶垃圾');
+    await TransitionService(db).trash(trashedItem.id);
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.enterText(find.byKey(const Key('globalSearch')), '牛奶');
+    await settle(tester);
+    expect(find.byKey(const Key('searchResults')), findsOneWidget);
+    expect(find.text('牛奶收件'), findsOneWidget, reason: '未筛选含收件');
+    expect(find.text('牛奶项目'), findsOneWidget, reason: '未筛选含项目');
+    expect(find.text('牛奶垃圾'), findsNothing, reason: '垃圾箱不进搜索');
+
+    // 类型筛选：只剩项目
+    await tester.tap(find.byKey(const Key('searchKind-project')));
+    await settle(tester);
+    expect(find.text('牛奶项目'), findsOneWidget, reason: '类型筛选选项目只剩项目');
+    expect(find.text('牛奶收件'), findsNothing);
+    expect(find.text('牛奶行动'), findsNothing);
+    expect(find.text('牛奶行动乙'), findsNothing);
+    await tester.tap(find.byKey(const Key('searchKind-all')));
+    await settle(tester);
+
+    // 标签筛选：全部结果挂 #在家中
+    await tester.tap(find.byKey(Key('searchTag-${home.id}')));
+    await settle(tester);
+    expect(find.text('牛奶行动'), findsOneWidget, reason: '挂 #在家中 的命中');
+    expect(find.text('牛奶行动乙'), findsNothing, reason: '未挂的被滤掉');
+    expect(find.text('牛奶收件'), findsNothing, reason: '收件不挂标签');
+
+    // 结果无完成/删除直接操作；点结果进详情
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('searchResults')),
+        matching: find.byKey(const Key('completeDot')),
+      ),
+      findsNothing,
+      reason: '结果上无直接操作（search.md 判据 4）',
+    );
+    await tester.tap(find.text('牛奶行动'));
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: find.byType(DetailPane),
+        matching: find.text('牛奶行动'),
+      ),
+      findsOneWidget,
+      reason: '点结果进详情页',
+    );
+    await closeDb(tester);
+  });
+
+  testWidgets('局部搜索：收集页与归档页复用同一搜索组件（search.md 判据 5）', (tester) async {
+    final ts = TransitionService(db);
+    await db.captureInboxItem(title: '买牛奶');
+    await db.captureInboxItem(title: '遛狗');
+    final archivedA = await db.createItem(kind: Kind.action, title: '归档牛奶盒');
+    await ts.archive((await ts.complete(archivedA.id)).id);
+    final archivedB = await db.createItem(kind: Kind.action, title: '归档猫砂');
+    await ts.archive((await ts.complete(archivedB.id)).id);
+
+    await pumpApp(tester);
+    expect(find.byType(SearchField), findsOneWidget, reason: '收集页局部搜索用共享组件');
+    await go(tester, '行动');
+    expect(find.byType(SearchField), findsOneWidget, reason: '行动页全局搜索用同一组件');
+    await go(tester, '收集');
+
+    await tester.enterText(find.byKey(const Key('inboxSearch')), '牛奶');
+    await settle(tester);
+    expect(find.text('买牛奶'), findsOneWidget);
+    expect(find.text('遛狗'), findsNothing, reason: '收集页局部搜索过滤收件箱');
+
+    await go(tester, '沉淀');
+    await tester.tap(find.byKey(const Key('boxArchive')));
+    await settle(tester);
+    expect(find.text('归档牛奶盒'), findsOneWidget);
+    expect(find.text('归档猫砂'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('archiveSearch')), '牛奶');
+    await settle(tester);
+    expect(find.text('归档牛奶盒'), findsOneWidget);
+    expect(find.text('归档猫砂'), findsNothing, reason: '归档页检索同一匹配规则');
     await closeDb(tester);
   });
 }

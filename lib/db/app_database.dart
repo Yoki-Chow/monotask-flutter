@@ -255,15 +255,43 @@ class AppDatabase extends _$AppDatabase {
     return q.watchSingleOrNull();
   }
 
-  /// 全局搜索：标题+正文，大小写不敏感，含归档、不含垃圾箱（search.md）。
-  Future<List<TaskItem>> searchItems(String query) async {
+  /// 全局搜索（search.md）：标题+正文，大小写不敏感，含归档、不含垃圾箱。
+  /// kind 过滤 + 标签过滤（直接挂载 ∪ 父项目挂载，与列表筛选语义一致）。
+  Future<List<TaskItem>> searchItems(
+    String query, {
+    Kind? kind,
+    Set<String>? tagIDs,
+  }) async {
     await ensureReady();
     final like = '%${query.toLowerCase()}%';
+    Expression<bool>? tagged;
+    if (tagIDs != null) {
+      final direct = existsQuery(
+        selectOnly(itemTags)
+          ..addColumns([itemTags.tagID])
+          ..where(
+            itemTags.itemID.equalsExp(taskItems.id) &
+                itemTags.tagID.isIn(tagIDs),
+          ),
+      );
+      final viaParent = existsQuery(
+        selectOnly(itemTags)
+          ..addColumns([itemTags.tagID])
+          ..where(
+            itemTags.itemID.equalsExp(taskItems.parentID) &
+                itemTags.tagID.isIn(tagIDs),
+          ),
+      );
+      tagged = direct | viaParent;
+    }
     final q = select(taskItems)
       ..where((t) =>
           t.status.isNotIn(['trashed']) &
-          (t.title.lower().like(like) |
-              t.note.lower().like(like)))
+          (t.title.lower().like(like) | t.note.lower().like(like)) &
+          (kind == null
+              ? const Constant(true)
+              : t.kind.equalsValue(kind)) &
+          (tagged ?? const Constant(true)))
       ..orderBy([
         (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
       ]);
