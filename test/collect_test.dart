@@ -28,7 +28,9 @@ void main() {
   }
 
   Future<void> pumpApp(WidgetTester tester) async {
-    await tester.pumpWidget(MonotaskApp(db: db));
+    await tester.pumpWidget(
+      MonotaskApp(db: db, themeMode: ValueNotifier(ThemeMode.light)),
+    );
     await tester.pump();
   }
 
@@ -128,7 +130,9 @@ void main() {
     await tester.tap(find.byKey(const Key('continuousSwitch')));
     await tester.pump(const Duration(milliseconds: 100));
 
-    await tester.pumpWidget(MonotaskApp(db: db));
+    await tester.pumpWidget(
+      MonotaskApp(db: db, themeMode: ValueNotifier(ThemeMode.light)),
+    );
     await tester.pump();
     await openPanel(tester);
 

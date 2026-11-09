@@ -103,6 +103,195 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  // —— 盒子投影：盒子是 kind × status 的视图，不是独立容器（schema.md）——
+
+  /// 活跃原子行动，按日程在前、无日程在后。
+  Stream<List<TaskItem>> watchActions() {
+    final q = select(taskItems)
+      ..where((t) => t.kind.equalsValue(Kind.action) & t.status.equalsValue(Status.active))
+      ..orderBy([
+        (t) => OrderingTerm(
+          expression: t.scheduledAt,
+          mode: OrderingMode.asc,
+          nulls: NullsOrder.last,
+        ),
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  Stream<List<TaskItem>> watchWaiting() {
+    return _watchKind(Kind.waiting);
+  }
+
+  Stream<List<TaskItem>> watchSomeday() {
+    return _watchKind(Kind.someday);
+  }
+
+  Stream<List<TaskItem>> watchReference() {
+    return _watchKind(Kind.reference);
+  }
+
+  Stream<List<TaskItem>> _watchKind(Kind kind) {
+    final q = select(taskItems)
+      ..where((t) => t.kind.equalsValue(kind) & t.status.equalsValue(Status.active))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 项目列表：kind = project 且 status 非 archived/trashed（projects.md）。
+  Stream<List<TaskItem>> watchProjects() {
+    final q = select(taskItems)
+      ..where((t) =>
+          t.kind.equalsValue(Kind.project) &
+          t.status.isNotIn(['archived', 'trashed']))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 项目的活跃子行动。
+  Stream<List<TaskItem>> watchChildren(String projectID) {
+    final q = select(taskItems)
+      ..where((t) =>
+          t.parentID.equals(projectID) &
+          t.kind.equalsValue(Kind.action) &
+          t.status.equalsValue(Status.active))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 归档池（archive.md 按月分组在 UI 层做）。
+  Stream<List<TaskItem>> watchArchived() {
+    final q = select(taskItems)
+      ..where((t) => t.status.equalsValue(Status.archived))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 回收站（boxes.md：全局唯一入口在沉淀页）。
+  Stream<List<TaskItem>> watchTrashed() {
+    final q = select(taskItems)
+      ..where((t) => t.status.equalsValue(Status.trashed))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.trashedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 详情面板单条监听。
+  Stream<TaskItem?> watchTaskItem(String id) {
+    final q = select(taskItems)..where((t) => t.id.equals(id));
+    return q.watchSingleOrNull();
+  }
+
+  /// 全局搜索：标题+正文，大小写不敏感，含归档、不含垃圾箱（search.md）。
+  Future<List<TaskItem>> searchItems(String query) async {
+    await ensureReady();
+    final like = '%${query.toLowerCase()}%';
+    final q = select(taskItems)
+      ..where((t) =>
+          t.status.isNotIn(['trashed']) &
+          (t.title.lower().like(like) |
+              t.note.lower().like(like)))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.get();
+  }
+
+  /// 通用建条工厂：captureInboxItem 之外的落库入口（项目、子行动、等待等）。
+  /// kind/status 的后续变更一律走 TransitionService，不在此处改状态。
+  Future<TaskItem> createItem({
+    required Kind kind,
+    required String title,
+    String? note,
+    String? parentID,
+    int? scheduledAt,
+    int? estimatedMinutes,
+    int? recurrenceDays,
+  }) async {
+    await ensureReady();
+    final id = const Uuid().v4();
+    await into(taskItems).insert(
+      TaskItemsCompanion.insert(
+        id: id,
+        kind: kind,
+        title: title,
+        note: Value(note),
+        parentID: Value(parentID),
+        status: Status.active,
+        scheduledAt: Value(scheduledAt),
+        estimatedMinutes: Value(estimatedMinutes),
+        recurrenceDays: Value(recurrenceDays),
+        hlc: hlcClock.tick().value,
+        updatedAt: _nowMillis(),
+      ),
+    );
+    return (await taskItemById(id))!;
+  }
+
+  /// 编辑字段（详情页）：不碰 kind/status（迁移走 TransitionService），打 hlc。
+  Future<TaskItem> updateItemFields(
+    String id, {
+    Value<String> title = const Value.absent(),
+    Value<String?> note = const Value.absent(),
+    Value<int?> scheduledAt = const Value.absent(),
+    Value<int?> estimatedMinutes = const Value.absent(),
+    Value<int?> recurrenceDays = const Value.absent(),
+  }) async {
+    await ensureReady();
+    await (update(taskItems)..where((t) => t.id.equals(id))).write(
+      TaskItemsCompanion(
+        title: title,
+        note: note,
+        scheduledAt: scheduledAt,
+        estimatedMinutes: estimatedMinutes,
+        recurrenceDays: recurrenceDays,
+        hlc: Value(hlcClock.tick().value),
+        updatedAt: Value(_nowMillis()),
+      ),
+    );
+    return (await taskItemById(id))!;
+  }
+
+  /// 回收站到期物理清除：cycleDays=0 表示永不（settings.md 清理周期）。
+  /// 物理删除先落 tombstone 留痕（schema.md），再删行。
+  Future<int> purgeExpiredTrash(int cycleDays) async {
+    await ensureReady();
+    if (cycleDays <= 0) return 0;
+    final cutoff = _nowMillis() - cycleDays * 24 * 60 * 60 * 1000;
+    return await transaction(() async {
+      final expired = await (select(taskItems)
+            ..where((t) =>
+                t.status.equalsValue(Status.trashed) &
+                t.trashedAt.isSmallerThanValue(cutoff)))
+          .get();
+      for (final item in expired) {
+        await into(tombstones).insert(
+          TombstonesCompanion.insert(
+            recordType: 'task_item',
+            recordID: item.id,
+            hlc: hlcClock.tick().value,
+            deletedAt: _nowMillis(),
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+      }
+      final ids = expired.map((i) => i.id).toList();
+      if (ids.isEmpty) return 0;
+      await (delete(taskItems)..where((t) => t.id.isIn(ids))).go();
+      return ids.length;
+    });
+  }
+
   Future<String?> metaGet(String key) async {
     await ensureReady();
     final row = await (select(localMeta)

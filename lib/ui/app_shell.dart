@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -9,8 +10,9 @@ import 'collect/collect_page.dart';
 /// 底栏五 Tab 契约在侧栏形态下成为导航分组的展开项，入口语义不变。
 class AppShell extends StatefulWidget {
   final AppDatabase db;
+  final ValueNotifier<ThemeMode> themeMode;
 
-  const AppShell({super.key, required this.db});
+  const AppShell({super.key, required this.db, required this.themeMode});
 
   @override
   State<AppShell> createState() => _AppShellState();
