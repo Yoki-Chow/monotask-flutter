@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
@@ -401,7 +403,7 @@ void main() {
     await tagSvc.attachTags(a1.id, [work.id]);
     final a2 = await db.createItem(kind: Kind.action, title: '挂子标签的行动');
     await tagSvc.attachTags(a2.id, [deep.id]);
-    final a3 = await db.createItem(kind: Kind.action, title: '无关行动');
+    await db.createItem(kind: Kind.action, title: '无关行动');
     final ah = await db.createItem(kind: Kind.action, title: '在家里的行动');
     await tagSvc.attachTags(ah.id, [home.id]);
     // 项目即标签：项目挂组，子行动本身未挂（DECISIONS.md 2026-11-09）
@@ -557,6 +559,125 @@ void main() {
     await settle(tester);
     expect(find.text('归档牛奶盒'), findsOneWidget);
     expect(find.text('归档猫砂'), findsNothing, reason: '归档页检索同一匹配规则');
+    await closeDb(tester);
+  });
+
+  testWidgets('设置：标签管理建/改/删、减压与提醒开关、立即导出含全路径标签（settings.md / tags.md）', (tester) async {
+    // FakeAsync 下真实异步 IO 永不完成：临时目录与清理一律用同步 IO。
+    final dir = Directory.systemTemp.createTempSync('monotask-settings');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final tagSvc = TagService(db);
+    final work = await tagSvc.createTag(name: '工作', isGroup: true);
+    final item = await db.createItem(kind: Kind.action, title: '导出样例');
+    await tagSvc.attachTags(item.id, [work.id]);
+
+    await tester.pumpWidget(MonotaskApp(
+      db: db,
+      themeMode: themeMode,
+      pickDirectory: () async => dir.path,
+      // FakeAsync 下真实文件 IO 永不完成，注入同步写盘假件；
+      // 真实落盘与 frontmatter 格式由 exporter_test 覆盖。
+      runExport: (d) async {
+        final f = File(
+          '${d.path}${Platform.pathSeparator}导出样例-00000000.md',
+        );
+        f.writeAsStringSync(
+          '---\ntitle: "导出样例"\nkind: action\nstatus: active\n'
+          'tags: ["工作"]\n---\n',
+        );
+        await db.metaSet('lastExportDay', '2000-01-01');
+        await db.metaSet(
+          'lastExportAt',
+          DateTime.now().millisecondsSinceEpoch.toString(),
+        );
+        return 1;
+      },
+    ));
+    await settle(tester);
+    await go(tester, '设置');
+
+    // 设置页较长：滚动到目标再交互（ListView 懒构建）。
+    final settingsScrollable = find.descendant(
+      of: find.byKey(const Key('settingsScroll')),
+      matching: find.byType(Scrollable),
+    );
+    Future<void> revealAndTap(Finder f) async {
+      await tester.scrollUntilVisible(
+        f,
+        250,
+        scrollable: settingsScrollable,
+      );
+      await tester.tap(f);
+      await settle(tester);
+    }
+
+    // 开关：减压出口、回顾提醒 → 落 local_meta
+    await revealAndTap(find.byKey(const Key('settings-reliefExit')));
+    expect(await db.metaGet('reliefExit'), '1');
+    await revealAndTap(find.byKey(const Key('settings-reviewNotify')));
+    expect(await db.metaGet('reviewNotify'), '1');
+
+    // 标签管理：已有组 #工作；新建未分组标签「宅家」
+    await tester.scrollUntilVisible(
+      find.text('#工作'),
+      250,
+      scrollable: settingsScrollable,
+    );
+    expect(find.text('#工作'), findsOneWidget);
+    await revealAndTap(find.byKey(const Key('newTag')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('promptInput')), '宅家');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('promptConfirm')));
+    await settle(tester);
+    expect(find.text('#宅家'), findsOneWidget);
+
+    // 重命名 宅家 → 居家
+    final zhaijia =
+        (await db.allTags()).singleWhere((t) => t.name == '宅家');
+    await revealAndTap(find.byKey(Key('renameTag-${zhaijia.id}')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.enterText(find.byKey(const Key('promptInput')), '居家');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('promptConfirm')));
+    await settle(tester);
+    expect(find.text('#居家'), findsOneWidget, reason: '重命名生效');
+
+    // 删除
+    await revealAndTap(find.byKey(Key('deleteTag-${zhaijia.id}')));
+    expect(find.text('#居家'), findsNothing, reason: '删除后列表消失');
+
+    // 立即导出：先经注入选择目录，再触发导出
+    await revealAndTap(find.byKey(const Key('pickExportDir')));
+    await settle(tester);
+    expect(
+      find.textContaining(dir.path.split(Platform.pathSeparator).last),
+      findsOneWidget,
+      reason: '导出目录已显示',
+    );
+    await revealAndTap(find.byKey(const Key('exportNow')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('exportDoneOk')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('exportDoneOk')));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    final files = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.md'))
+        .toList();
+    expect(files, isNotEmpty, reason: '导出目录有 Markdown 文件');
+    final exported = File(
+      files.firstWhere((f) => f.path.contains('导出样例')).path,
+    ).readAsStringSync();
+    expect(exported, contains('title: "导出样例"'));
+    expect(exported, contains('tags: ["工作"]'), reason: 'frontmatter 带标签');
+    expect(find.byKey(const Key('lastExportAt')), findsOneWidget);
+    expect(
+      find.textContaining('上次导出：'),
+      findsOneWidget,
+      reason: '显示上次导出时间',
+    );
     await closeDb(tester);
   });
 }

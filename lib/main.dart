@@ -7,6 +7,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'db/app_database.dart';
 import 'db/seed.dart';
+import 'domain/markdown_exporter.dart';
 import 'ui/app_shell.dart';
 import 'ui/theme.dart';
 
@@ -24,6 +25,8 @@ Future<void> main() async {
       int.tryParse(await db.metaGet('trashCycleDays') ?? '') ??
       defaultTrashCycleDays;
   await db.purgeExpiredTrash(cycle);
+  // 每日首次启动自动导出（settings.md export，默认开；未选目录则跳过）。
+  await MarkdownExporter(db).autoExportIfDue();
 
   final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
   final savedMode = await db.metaGet('themeMode');
@@ -38,10 +41,18 @@ class MonotaskApp extends StatelessWidget {
   final AppDatabase db;
   final ValueNotifier<ThemeMode> themeMode;
 
+  /// 导出目录选择注入点（测试用；生产为 null 走 file_picker）。
+  final Future<String?> Function()? pickDirectory;
+
+  /// 导出执行注入点（测试用）。
+  final Future<int> Function(Directory dir)? runExport;
+
   const MonotaskApp({
     super.key,
     required this.db,
     required this.themeMode,
+    this.pickDirectory,
+    this.runExport,
   });
 
   @override
@@ -53,7 +64,12 @@ class MonotaskApp extends StatelessWidget {
           theme: appThemeLight,
           darkTheme: appThemeDark,
           themeMode: mode,
-          home: AppShell(db: db, themeMode: themeMode),
+          home: AppShell(
+            db: db,
+            themeMode: themeMode,
+            pickDirectory: pickDirectory,
+            runExport: runExport,
+          ),
         );
       },
     );

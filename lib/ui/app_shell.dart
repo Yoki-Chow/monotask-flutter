@@ -1,3 +1,5 @@
+import 'dart:io' show Directory;
+
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -17,7 +19,19 @@ class AppShell extends StatefulWidget {
   final AppDatabase db;
   final ValueNotifier<ThemeMode> themeMode;
 
-  const AppShell({super.key, required this.db, required this.themeMode});
+  /// 导出目录选择注入点（透传给设置页；测试用，生产走 file_picker）。
+  final Future<String?> Function()? pickDirectory;
+
+  /// 导出执行注入点（透传给设置页；测试用）。
+  final Future<int> Function(Directory dir)? runExport;
+
+  const AppShell({
+    super.key,
+    required this.db,
+    required this.themeMode,
+    this.pickDirectory,
+    this.runExport,
+  });
 
   @override
   State<AppShell> createState() => _AppShellState();
@@ -109,7 +123,12 @@ class _AppShellState extends State<AppShell> {
       1 => ProjectsPage(db: widget.db, onOpenDetail: _openDetail),
       2 => CollectPage(db: widget.db, onOpenDetail: _openDetail),
       3 => BoxesPage(db: widget.db, onOpenDetail: _openDetail),
-      _ => SettingsPage(db: widget.db, themeMode: widget.themeMode),
+      _ => SettingsPage(
+          db: widget.db,
+          themeMode: widget.themeMode,
+          pickDirectory: widget.pickDirectory,
+          runExport: widget.runExport,
+        ),
     };
   }
 }

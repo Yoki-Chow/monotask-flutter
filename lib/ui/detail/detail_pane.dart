@@ -166,8 +166,9 @@ class _DetailPaneState extends State<DetailPane> {
                       (await widget.db.tagsForItem(item.id))
                           .map((t) => t.id)
                           .toSet();
+                  if (!mounted) return;
                   final picked = await showTagPicker(
-                    context,
+                    this.context,
                     db: widget.db,
                     initiallySelected: current,
                   );
