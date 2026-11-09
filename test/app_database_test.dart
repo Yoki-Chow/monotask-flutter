@@ -123,7 +123,7 @@ void main() {
       "VALUES ('t1', '工作', 1, 0, '0000000000000001-00000-a1b2c3d4', 1)",
     );
     v1.execute('PRAGMA user_version = 1');
-    v1.dispose();
+    v1.close();
 
     final migrated = AppDatabase.file(file);
     final row = await migrated.customSelect(

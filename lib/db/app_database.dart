@@ -306,6 +306,53 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
+  // —— 标签查询（写入口在 TagService）——
+
+  Future<Tag?> tagById(String id) {
+    return (select(tags)..where((t) => t.id.equals(id))).getSingleOrNull();
+  }
+
+  Future<List<Tag>> tagsForItem(String itemID) {
+    final q = select(tags).join([
+      innerJoin(
+        itemTags,
+        itemTags.tagID.equalsExp(tags.id),
+        useColumns: false,
+      ),
+    ])
+      ..where(
+        itemTags.itemID.equals(itemID) &
+        tags.deleted.equals(false),
+      );
+    return q.map((row) => row.readTable(tags)).get();
+  }
+
+  /// 存活标签全量（两级分组在 UI 层组装）。
+  Stream<List<Tag>> watchTags() {
+    final q = select(tags)
+      ..where((t) => t.deleted.equals(false))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.isGroup, mode: OrderingMode.desc),
+        (t) => OrderingTerm(expression: t.name),
+      ]);
+    return q.watch();
+  }
+
+  Stream<List<Tag>> watchTagsForItem(String itemID) {
+    final q = select(tags).join([
+      innerJoin(
+        itemTags,
+        itemTags.tagID.equalsExp(tags.id),
+        useColumns: false,
+      ),
+    ])
+      ..where(
+        itemTags.itemID.equals(itemID) &
+        tags.deleted.equals(false),
+      );
+    return q.map((row) => row.readTable(tags)).watch();
+  }
+
   Future<String?> metaGet(String key) async {
     await ensureReady();
     final row = await (select(localMeta)
