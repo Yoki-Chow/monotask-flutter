@@ -3,10 +3,12 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 import '../../domain/enums.dart';
+import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/item_tile.dart';
+import '../shared/tag_picker.dart';
 
-/// 行动页：行动/等待中分段 + 完成即出列 + 全局搜索入口（actions.md / search.md）。
+/// 行动页：行动/等待中分段 + 完成即出列 + 标签筛选 + 全局搜索入口（actions.md / search.md）。
 class ActionsPage extends StatefulWidget {
   final AppDatabase db;
   final void Function(String itemId) onOpenDetail;
@@ -21,6 +23,10 @@ class _ActionsPageState extends State<ActionsPage> {
   late final TransitionService _ts = TransitionService(widget.db);
   bool _waiting = false;
   String _query = '';
+
+  /// 标签筛选（tags.md filtering）：选中标签 + 组展开结果（组 ∪ 子标签）。
+  String? _tagFilterID;
+  Set<String>? _resolvedTagIDs;
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +62,29 @@ class _ActionsPageState extends State<ActionsPage> {
               ],
             ),
           ),
+        if (_query.trim().isEmpty && !_waiting)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: TagFilterRow(
+              db: widget.db,
+              keyPrefix: 'tagFilter',
+              selectedTagID: _tagFilterID,
+              onPick: (id) async {
+                if (id == null) {
+                  setState(() {
+                    _tagFilterID = null;
+                    _resolvedTagIDs = null;
+                  });
+                  return;
+                }
+                final resolved = await TagService(widget.db).filterTagIDs(id);
+                setState(() {
+                  _tagFilterID = id;
+                  _resolvedTagIDs = resolved;
+                });
+              },
+            ),
+          ),
         Expanded(
           child: _query.trim().isEmpty ? _boxList() : _searchResults(),
         ),
@@ -76,8 +105,13 @@ class _ActionsPageState extends State<ActionsPage> {
   }
 
   Widget _boxList() {
+    final stream = _waiting
+        ? widget.db.watchWaiting()
+        : (_resolvedTagIDs == null
+              ? widget.db.watchActions()
+              : widget.db.watchActionsTagged(_resolvedTagIDs!));
     return StreamBuilder<List<TaskItem>>(
-      stream: _waiting ? widget.db.watchWaiting() : widget.db.watchActions(),
+      stream: stream,
       builder: (context, snapshot) {
         final items = snapshot.data ?? const <TaskItem>[];
         if (items.isEmpty) {

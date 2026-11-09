@@ -3,10 +3,12 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 import '../../domain/enums.dart';
+import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/item_tile.dart';
+import '../shared/tag_picker.dart';
 
-/// 项目页：项目卡片列表 → 项目详情（子行动挂载、新增子行动、降级回炉）。
+/// 项目页：项目卡片列表（标签筛选）→ 项目详情（子行动挂载、新增子行动、降级回炉）。
 class ProjectsPage extends StatefulWidget {
   final AppDatabase db;
   final void Function(String itemId) onOpenDetail;
@@ -21,6 +23,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
   late final TransitionService _ts = TransitionService(widget.db);
   String? _openProjectID;
   final _newChild = TextEditingController();
+
+  /// 标签筛选（projects.md project-tags）：选中标签 + 组展开结果。
+  String? _tagFilterID;
+  Set<String>? _resolvedTagIDs;
 
   @override
   void dispose() {
@@ -54,9 +60,33 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ],
           ),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TagFilterRow(
+            db: widget.db,
+            keyPrefix: 'projTagFilter',
+            selectedTagID: _tagFilterID,
+            onPick: (id) async {
+              if (id == null) {
+                setState(() {
+                  _tagFilterID = null;
+                  _resolvedTagIDs = null;
+                });
+                return;
+              }
+              final resolved = await TagService(widget.db).filterTagIDs(id);
+              setState(() {
+                _tagFilterID = id;
+                _resolvedTagIDs = resolved;
+              });
+            },
+          ),
+        ),
         Expanded(
           child: StreamBuilder<List<TaskItem>>(
-            stream: widget.db.watchProjects(),
+            stream: _resolvedTagIDs == null
+                ? widget.db.watchProjects()
+                : widget.db.watchProjectsTagged(_resolvedTagIDs!),
             builder: (context, snapshot) {
               final projects = snapshot.data ?? const <TaskItem>[];
               if (projects.isEmpty) {

@@ -123,4 +123,29 @@ void main() {
     await tags.deleteTag(work.id);
     expect(await tags.displayPath(deep.id), '#深排', reason: '组被删后按未分组显示');
   });
+
+  test('按标签筛选投影：直接挂载 ∪ 父项目挂载；项目投影直接挂载（tags.md filtering）', () async {
+    final work = await tags.createTag(name: '工作', isGroup: true);
+    final deep = await tags.createTag(name: '深排', parentID: work.id);
+
+    final a1 = await db.createItem(kind: Kind.action, title: '挂组');
+    await tags.attachTags(a1.id, [work.id]);
+    final a2 = await db.createItem(kind: Kind.action, title: '挂子');
+    await tags.attachTags(a2.id, [deep.id]);
+    await db.createItem(kind: Kind.action, title: '无关');
+    final project = await db.createItem(kind: Kind.project, title: '项目');
+    await tags.attachTags(project.id, [work.id]);
+    await db.createItem(kind: Kind.action, title: '子行动', parentID: project.id);
+
+    final direct = await db.watchActionsTagged({work.id}).first;
+    expect(direct.map((i) => i.title), containsAll(['挂组', '子行动']));
+    expect(direct.map((i) => i.title), isNot(contains('无关')));
+
+    final byGroup =
+        await db.watchActionsTagged(await tags.filterTagIDs(work.id)).first;
+    expect(byGroup.map((i) => i.title), containsAll(['挂组', '挂子', '子行动']));
+
+    final projects = await db.watchProjectsTagged({work.id}).first;
+    expect(projects.map((i) => i.title), ['项目']);
+  });
 }

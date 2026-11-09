@@ -3,6 +3,78 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 
+/// 标签筛选条：全部 + 各标签（全路径记法），供行动 / 项目列表复用（tags.md filtering）。
+/// onPick 传 tagID（null = 全部）；组展开（组 ∪ 子标签）由调用方经 TagService 解析。
+class TagFilterRow extends StatelessWidget {
+  final AppDatabase db;
+  final String? selectedTagID;
+  final String keyPrefix;
+  final void Function(String? tagID) onPick;
+
+  const TagFilterRow({
+    super.key,
+    required this.db,
+    required this.selectedTagID,
+    required this.keyPrefix,
+    required this.onPick,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Tag>>(
+      stream: db.watchTags(),
+      builder: (context, snapshot) {
+        final tags = snapshot.data ?? const <Tag>[];
+        if (tags.isEmpty) return const SizedBox.shrink();
+        final byId = {for (final t in tags) t.id: t};
+        return Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          children: [
+            _chip(
+              context,
+              key: Key('$keyPrefix-all'),
+              label: '全部',
+              selected: selectedTagID == null,
+              onTap: () => onPick(null),
+            ),
+            for (final t in tags)
+              _chip(
+                context,
+                key: Key('$keyPrefix-${t.id}'),
+                label: tagDisplayPath(t, byId),
+                selected: selectedTagID == t.id,
+                onTap: () => onPick(t.id),
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _chip(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return selected
+        ? ShadButton.secondary(
+            key: key,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            onPressed: () {},
+            child: Text(label),
+          )
+        : ShadButton.ghost(
+            key: key,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            onPressed: onTap,
+            child: Text(label),
+          );
+  }
+}
+
 /// #组/标签 展示记法：组内子标签拼父名，未分组与孤儿只写名（tags.md）。
 String tagDisplayPath(Tag tag, Map<String, Tag> byId) {
   final parent = tag.parentID == null ? null : byId[tag.parentID!];

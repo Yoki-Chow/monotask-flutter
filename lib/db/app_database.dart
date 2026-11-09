@@ -147,6 +147,63 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// 按标签筛选行动（tags.md filtering）：命中 = 直接挂标签 ∪ 父项目挂标签
+  /// （项目即标签的归集语义，见 DECISIONS.md 2026-11-09）。
+  /// tagIDs 为组筛选时由 TagService.filterTagIDs 展开为「组 ∪ 子标签」。
+  Stream<List<TaskItem>> watchActionsTagged(Set<String> tagIDs) {
+    final directTagged = existsQuery(
+      selectOnly(itemTags)
+        ..addColumns([itemTags.tagID])
+        ..where(
+          itemTags.itemID.equalsExp(taskItems.id) &
+              itemTags.tagID.isIn(tagIDs),
+        ),
+    );
+    final parentTagged = existsQuery(
+      selectOnly(itemTags)
+        ..addColumns([itemTags.tagID])
+        ..where(
+          itemTags.itemID.equalsExp(taskItems.parentID) &
+              itemTags.tagID.isIn(tagIDs),
+        ),
+    );
+    final q = select(taskItems)
+      ..where((t) =>
+          t.kind.equalsValue(Kind.action) &
+          t.status.equalsValue(Status.active) &
+          (directTagged | parentTagged))
+      ..orderBy([
+        (t) => OrderingTerm(
+              expression: t.scheduledAt,
+              mode: OrderingMode.asc,
+              nulls: NullsOrder.last,
+            ),
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 按标签筛选项目：直接挂载（项目可挂标签，无父级展开）。
+  Stream<List<TaskItem>> watchProjectsTagged(Set<String> tagIDs) {
+    final tagged = existsQuery(
+      selectOnly(itemTags)
+        ..addColumns([itemTags.tagID])
+        ..where(
+          itemTags.itemID.equalsExp(taskItems.id) &
+              itemTags.tagID.isIn(tagIDs),
+        ),
+    );
+    final q = select(taskItems)
+      ..where((t) =>
+          t.kind.equalsValue(Kind.project) &
+          t.status.isNotIn(['archived', 'trashed']) &
+          tagged)
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
   /// 项目列表：kind = project 且 status 非 archived/trashed（projects.md）。
   Stream<List<TaskItem>> watchProjects() {
     final q = select(taskItems)

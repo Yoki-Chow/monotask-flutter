@@ -364,7 +364,14 @@ void main() {
     await tester.tap(find.byKey(const Key('tagPickerConfirm')));
     await settle(tester);
     expect((await db.tagsForItem(action.id)).map((t) => t.id), [deep.id]);
-    expect(find.text('#工作/深排'), findsOneWidget, reason: '组内子标签全路径显示');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('detailTags')),
+        matching: find.text('#工作/深排'),
+      ),
+      findsOneWidget,
+      reason: '组内子标签全路径显示',
+    );
 
     // 摘掉
     await tester.tap(find.byKey(const Key('detailTagsEdit')));
@@ -380,6 +387,83 @@ void main() {
     await tester.tap(find.text('想学陶艺'));
     await settle(tester);
     expect(find.byKey(const Key('detailTags')), findsNothing, reason: '收件不承载标签');
+    await closeDb(tester);
+  });
+
+  testWidgets('标签筛选：组 = 挂组 ∪ 挂子标签 ∪ 挂标签项目的子行动（tags.md 判据 3/4、actions 判据 6）', (tester) async {
+    final tagSvc = TagService(db);
+    final work = await tagSvc.createTag(name: '工作', isGroup: true);
+    final deep = await tagSvc.createTag(name: '深排', parentID: work.id);
+    final home = await tagSvc.createTag(name: '在家中');
+    final a1 = await db.createItem(kind: Kind.action, title: '挂组的行动');
+    await tagSvc.attachTags(a1.id, [work.id]);
+    final a2 = await db.createItem(kind: Kind.action, title: '挂子标签的行动');
+    await tagSvc.attachTags(a2.id, [deep.id]);
+    final a3 = await db.createItem(kind: Kind.action, title: '无关行动');
+    final ah = await db.createItem(kind: Kind.action, title: '在家里的行动');
+    await tagSvc.attachTags(ah.id, [home.id]);
+    // 项目即标签：项目挂组，子行动本身未挂（DECISIONS.md 2026-11-09）
+    final project = await db.createItem(kind: Kind.project, title: '写书项目');
+    await tagSvc.attachTags(project.id, [work.id]);
+    await db.createItem(kind: Kind.action, title: '写书子行动', parentID: project.id);
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await settle(tester);
+    expect(find.text('无关行动'), findsOneWidget, reason: '未筛选时全量可见');
+
+    await tester.tap(find.byKey(Key('tagFilter-${work.id}')));
+    await settle(tester);
+    expect(find.text('挂组的行动'), findsOneWidget, reason: '直接挂组命中');
+    expect(find.text('挂子标签的行动'), findsOneWidget, reason: '组 ∪ 子标签');
+    expect(find.text('写书子行动'), findsOneWidget, reason: '父项目挂标签归集子行动');
+    expect(find.text('无关行动'), findsNothing, reason: '未挂的被滤掉');
+    expect(find.text('在家里的行动'), findsNothing, reason: '别组不命中');
+
+    await tester.tap(find.byKey(const Key('tagFilter-all')));
+    await settle(tester);
+    expect(find.text('无关行动'), findsOneWidget, reason: '「全部」恢复全量');
+    await closeDb(tester);
+  });
+
+  testWidgets('标签筛选：重命名后筛选随新名生效（tags.md 判据 6）', (tester) async {
+    final tagSvc = TagService(db);
+    final home = await tagSvc.createTag(name: '在家中');
+    final a = await db.createItem(kind: Kind.action, title: '在家做的事');
+    await tagSvc.attachTags(a.id, [home.id]);
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await settle(tester);
+    expect(find.text('#在家中'), findsOneWidget, reason: '筛选条显示旧名');
+
+    await tagSvc.renameTag(home.id, '宅家');
+    await settle(tester);
+    expect(find.text('#宅家'), findsOneWidget, reason: '重命名后筛选条显示新名');
+
+    await tester.tap(find.byKey(Key('tagFilter-${home.id}')));
+    await settle(tester);
+    expect(find.text('在家做的事'), findsOneWidget, reason: '新名筛选命中挂载条目');
+    await closeDb(tester);
+  });
+
+  testWidgets('项目标签筛选：项目挂标签按标签筛选命中（projects.md 判据 5）', (tester) async {
+    final tagSvc = TagService(db);
+    final work = await tagSvc.createTag(name: '工作', isGroup: true);
+    final tagged = await db.createItem(kind: Kind.project, title: '装修项目');
+    await tagSvc.attachTags(tagged.id, [work.id]);
+    await db.createItem(kind: Kind.project, title: '生活项目');
+
+    await pumpApp(tester);
+    await go(tester, '项目');
+    await settle(tester);
+    expect(find.text('装修项目'), findsOneWidget);
+    expect(find.text('生活项目'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('projTagFilter-${work.id}')));
+    await settle(tester);
+    expect(find.text('装修项目'), findsOneWidget, reason: '挂 #工作 的项目命中');
+    expect(find.text('生活项目'), findsNothing, reason: '未挂的被滤掉');
     await closeDb(tester);
   });
 }
