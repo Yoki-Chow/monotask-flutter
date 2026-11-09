@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 
@@ -54,6 +55,7 @@ class _CollectPageState extends State<CollectPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -61,13 +63,13 @@ class _CollectPageState extends State<CollectPage> {
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
           child: Row(
             children: [
-              Text('收集', style: Theme.of(context).textTheme.headlineSmall),
+              Text('收集', style: theme.textTheme.h2),
               const Spacer(),
-              FilledButton.tonalIcon(
+              ShadButton.secondary(
                 key: const Key('openCapture'),
+                leading: const Icon(LucideIcons.plus, size: 16),
+                child: const Text('收集一条'),
                 onPressed: () => setState(() => _panelOpen = true),
-                icon: const Icon(Icons.add),
-                label: const Text('收集一条'),
               ),
             ],
           ),
@@ -79,57 +81,58 @@ class _CollectPageState extends State<CollectPage> {
   }
 
   Widget _capturePanel() {
+    final theme = ShadTheme.of(context);
     final canSubmit = _title.text.trim().isNotEmpty;
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: ShadCard(
         child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            TextField(
+            ShadInput(
               key: const Key('titleField'),
               controller: _title,
-              decoration: const InputDecoration(
-                labelText: '标题（必填）',
-                border: OutlineInputBorder(),
-              ),
+              placeholder: const Text('标题（必填）'),
               onChanged: (_) => setState(() {}),
             ),
             const SizedBox(height: 12),
-            TextField(
+            ShadInput(
               key: const Key('noteField'),
               controller: _note,
-              decoration: const InputDecoration(
-                labelText: '描述（可选）',
-                border: OutlineInputBorder(),
-              ),
+              placeholder: const Text('描述（可选）'),
               minLines: 2,
               maxLines: 5,
             ),
             const SizedBox(height: 12),
             Row(
               children: [
-                Expanded(
-                  child: SwitchListTile(
-                    key: const Key('continuousSwitch'),
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('连续收集'),
-                    value: _continuous,
-                    onChanged: (v) {
-                      setState(() => _continuous = v);
-                      widget.db.metaSet(_continuousKey, v ? '1' : '0');
-                    },
-                  ),
+                Text('连续收集', style: theme.textTheme.small),
+                const SizedBox(width: 8),
+                ShadSwitch(
+                  key: const Key('continuousSwitch'),
+                  value: _continuous,
+                  onChanged: (v) {
+                    setState(() => _continuous = v);
+                    widget.db.metaSet(_continuousKey, v ? '1' : '0');
+                  },
                 ),
-                TextButton(
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                const Spacer(),
+                ShadButton.ghost(
                   key: const Key('collapseCapture'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   onPressed: () => setState(() => _panelOpen = false),
                   child: const Text('收起'),
                 ),
                 const SizedBox(width: 8),
-                FilledButton(
+                ShadButton(
                   key: const Key('submitCapture'),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
                   onPressed: canSubmit ? _submit : null,
                   child: const Text('提交'),
                 ),
@@ -142,22 +145,35 @@ class _CollectPageState extends State<CollectPage> {
   }
 
   Widget _inboxList() {
+    final theme = ShadTheme.of(context);
     return StreamBuilder<List<TaskItem>>(
       stream: widget.db.watchInbox(),
       builder: (context, snapshot) {
         final items = snapshot.data ?? const <TaskItem>[];
         if (items.isEmpty) {
-          return const Center(child: Text('收件箱是空的'));
+          return Center(
+            child: Text('收件箱是空的', style: theme.textTheme.muted),
+          );
         }
-        return ListView.builder(
+        return ListView.separated(
           key: const Key('inboxList'),
           itemCount: items.length,
+          separatorBuilder: (_, _) => ShadSeparator.horizontal(
+            color: theme.colorScheme.border,
+          ),
           itemBuilder: (context, index) {
             final item = items[index];
-            return ListTile(
+            return Padding(
               key: Key('inbox-item-${item.id}'),
-              title: Text(item.title),
-              subtitle: item.note == null ? null : Text(item.note!),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.title, style: theme.textTheme.list),
+                  if (item.note != null)
+                    Text(item.note!, style: theme.textTheme.muted),
+                ],
+              ),
             );
           },
         );

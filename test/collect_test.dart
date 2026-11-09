@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/main.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// 对照 features/collect.md 完成判据 1–5 的行为级取证。
 /// 判据 6（系统分享接收）按 collect.md 标注「Windows 端待定」跳过。
@@ -61,7 +62,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('noteField')), '只有描述');
     await tester.pump();
 
-    final button = tester.widget<FilledButton>(
+    final button = tester.widget<ShadButton>(
       find.byKey(const Key('submitCapture')),
     );
     expect(button.onPressed, isNull, reason: '标题必填未生效');
@@ -80,10 +81,10 @@ void main() {
 
     await openPanel(tester);
 
-    final title = tester.widget<TextField>(
+    final title = tester.widget<ShadInput>(
       find.byKey(const Key('titleField')),
     ).controller!.text;
-    final note = tester.widget<TextField>(
+    final note = tester.widget<ShadInput>(
       find.byKey(const Key('noteField')),
     ).controller!.text;
     expect(title, '草稿标题');
@@ -107,7 +108,7 @@ void main() {
     expect(find.byKey(const Key('submitCapture')), findsOneWidget,
         reason: '连续收集开，面板不收起');
     expect(
-      tester.widget<TextField>(find.byKey(const Key('titleField'))).controller!.text,
+      tester.widget<ShadInput>(find.byKey(const Key('titleField'))).controller!.text,
       '',
       reason: '标题已清空',
     );
@@ -131,7 +132,7 @@ void main() {
     await tester.pump();
     await openPanel(tester);
 
-    final sw = tester.widget<SwitchListTile>(
+    final sw = tester.widget<ShadSwitch>(
       find.byKey(const Key('continuousSwitch')),
     );
     expect(sw.value, isTrue, reason: '选择应持久化到 local_meta');

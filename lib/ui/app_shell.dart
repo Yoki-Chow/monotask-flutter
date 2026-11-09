@@ -1,4 +1,5 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../db/app_database.dart';
 import 'collect/collect_page.dart';
@@ -19,22 +20,25 @@ class _AppShellState extends State<AppShell> {
   int _selected = 0;
 
   static const _destinations = [
-    (label: '收集', icon: Icons.inbox),
-    (label: '行动', icon: Icons.check_circle_outline),
-    (label: '项目', icon: Icons.folder_outlined),
-    (label: '沉淀', icon: Icons.inventory_2_outlined),
-    (label: '设置', icon: Icons.settings_outlined),
+    (label: '收集', icon: LucideIcons.inbox),
+    (label: '行动', icon: LucideIcons.circleCheck),
+    (label: '项目', icon: LucideIcons.folder),
+    (label: '沉淀', icon: LucideIcons.archive),
+    (label: '设置', icon: LucideIcons.settings),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Row(
+    final theme = ShadTheme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.background,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(width: 200, child: _navRail()),
-          const VerticalDivider(width: 1),
+          SizedBox(width: 220, child: _navRail()),
+          ShadSeparator.vertical(color: theme.colorScheme.border),
           Expanded(child: _middleColumn()),
-          const VerticalDivider(width: 1),
+          ShadSeparator.vertical(color: theme.colorScheme.border),
           const SizedBox(width: 300, child: _DetailPane()),
         ],
       ),
@@ -42,20 +46,19 @@ class _AppShellState extends State<AppShell> {
   }
 
   Widget _navRail() {
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerLow,
+    final theme = ShadTheme.of(context);
+    return ColoredBox(
+      color: theme.colorScheme.card,
       child: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 16),
+        padding: const EdgeInsets.all(12),
         children: [
           Padding(
-            padding: const EdgeInsets.only(left: 16, bottom: 16),
-            child: Text(
-              'monotask',
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            padding: const EdgeInsets.only(left: 12, bottom: 16),
+            child: Text('monotask', style: theme.textTheme.h4),
           ),
           for (final (i, dest) in _destinations.indexed)
             _NavItem(
+              key: Key('nav-item-$i'),
               icon: dest.icon,
               label: dest.label,
               selected: i == _selected,
@@ -72,7 +75,7 @@ class _AppShellState extends State<AppShell> {
       stream: widget.db.watchInbox(),
       builder: (context, snapshot) {
         final count = snapshot.data?.length ?? 0;
-        return Text('$count');
+        return ShadBadge.secondary(child: Text('$count'));
       },
     );
   }
@@ -93,6 +96,7 @@ class _NavItem extends StatelessWidget {
   final Widget? trailing;
 
   const _NavItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,
@@ -102,14 +106,25 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return ListTile(
-      leading: Icon(icon, color: selected ? scheme.primary : null),
-      title: Text(label),
-      selected: selected,
-      selectedTileColor: scheme.secondaryContainer,
-      trailing: trailing,
-      onTap: onTap,
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: selected
+          ? ShadButton.secondary(
+              width: double.infinity,
+              mainAxisAlignment: MainAxisAlignment.start,
+              leading: Icon(icon, size: 16),
+              trailing: trailing,
+              onPressed: onTap,
+              child: Text(label),
+            )
+          : ShadButton.ghost(
+              width: double.infinity,
+              mainAxisAlignment: MainAxisAlignment.start,
+              leading: Icon(icon, size: 16),
+              trailing: trailing,
+              onPressed: onTap,
+              child: Text(label),
+            ),
     );
   }
 }
@@ -121,7 +136,10 @@ class _PendingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(child: Text('「$label」模块待落地'));
+    final theme = ShadTheme.of(context);
+    return Center(
+      child: Text('「$label」模块待落地', style: theme.textTheme.muted),
+    );
   }
 }
 
@@ -130,6 +148,9 @@ class _DetailPane extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(child: Text('条目详情'));
+    final theme = ShadTheme.of(context);
+    return Center(
+      child: Text('条目详情', style: theme.textTheme.muted),
+    );
   }
 }
