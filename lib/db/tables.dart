@@ -37,6 +37,10 @@ class TaskItems extends Table {
 class Tags extends Table {
   TextColumn get id => text()();
   TextColumn get name => text()();
+
+  /// 两级分组的父子边：子标签指向所属组（tags.md two-level-groups）。
+  /// 组自身与未分组标签该列为空；显示记法 #组/标签 为派生，不入名。
+  TextColumn get parentID => text().nullable().named('parentID')();
   BoolColumn get isGroup => boolean().named('isGroup')();
   BoolColumn get deleted => boolean().withDefault(const Constant(false))();
   TextColumn get hlc => text()();

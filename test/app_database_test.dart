@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
+import 'package:sqlite3/sqlite3.dart';
 
 void main() {
   late AppDatabase db;
@@ -94,6 +95,45 @@ void main() {
     final child = await db.taskItemById('a-1');
     expect(child, isNotNull, reason: '子行动不得级联删除');
     expect(child!.parentID, isNull, reason: 'ON DELETE SET NULL');
+  });
+
+  test('tags 表带 parentID 列（两级分组的父子边，schema v2）', () async {
+    final cols = await db.customSelect('PRAGMA table_info(tags)').get();
+    final names = cols.map((r) => r.read<String>('name')).toSet();
+    expect(names, contains('parentID'), reason: '两级分组需要真实父子边');
+  });
+
+  test('v1 库文件迁移到 v2：补 parentID 列且保留已有标签行', () async {
+    final dir = await Directory.systemTemp.createTemp('monotask-mig');
+    final file = File('${dir.path}${Platform.pathSeparator}db.sqlite');
+
+    final v1 = sqlite3.open(file.path);
+    // 最小 v1 库：tags（旧形状，无 parentID）+ local_meta（beforeOpen 依赖）。
+    v1.execute(
+      'CREATE TABLE local_meta ("key" TEXT NOT NULL PRIMARY KEY, '
+      '"value" TEXT NOT NULL)',
+    );
+    v1.execute(
+      'CREATE TABLE tags (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
+      '"isGroup" INTEGER NOT NULL, "deleted" INTEGER NOT NULL DEFAULT 0, '
+      'hlc TEXT NOT NULL, "updatedAt" INTEGER NOT NULL)',
+    );
+    v1.execute(
+      'INSERT INTO tags (id, name, "isGroup", "deleted", hlc, "updatedAt") '
+      "VALUES ('t1', '工作', 1, 0, '0000000000000001-00000-a1b2c3d4', 1)",
+    );
+    v1.execute('PRAGMA user_version = 1');
+    v1.dispose();
+
+    final migrated = AppDatabase.file(file);
+    final row = await migrated.customSelect(
+      'SELECT name, parentID FROM tags WHERE id = ?',
+      variables: [drift.Variable.withString('t1')],
+    ).getSingle();
+    expect(row.read<String>('name'), '工作');
+    expect(row.read<String?>('parentID'), isNull, reason: '迁移不丢行，新列默认空');
+    await migrated.close();
+    await dir.delete(recursive: true);
   });
 
   test('file-backed db persists items and deviceId across reopen', () async {

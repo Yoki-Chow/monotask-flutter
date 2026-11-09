@@ -28,13 +28,19 @@ class AppDatabase extends _$AppDatabase {
     : this(NativeDatabase.createInBackground(file));
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   late HlcClock hlcClock;
   late String deviceId;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        // v2：tags 补 parentID（两级分组父子边），已有库 ALTER 即达。
+        await m.addColumn(tags, tags.parentID);
+      }
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
       await _ensureDeviceId();

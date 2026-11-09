@@ -815,6 +815,17 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _parentIDMeta = const VerificationMeta(
+    'parentID',
+  );
+  @override
+  late final GeneratedColumn<String> parentID = GeneratedColumn<String>(
+    'parentID',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _isGroupMeta = const VerificationMeta(
     'isGroup',
   );
@@ -868,6 +879,7 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
   List<GeneratedColumn> get $columns => [
     id,
     name,
+    parentID,
     isGroup,
     deleted,
     hlc,
@@ -897,6 +909,12 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
       );
     } else if (isInserting) {
       context.missing(_nameMeta);
+    }
+    if (data.containsKey('parentID')) {
+      context.handle(
+        _parentIDMeta,
+        parentID.isAcceptableOrUnknown(data['parentID']!, _parentIDMeta),
+      );
     }
     if (data.containsKey('isGroup')) {
       context.handle(
@@ -945,6 +963,10 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
         DriftSqlType.string,
         data['${effectivePrefix}name'],
       )!,
+      parentID: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}parentID'],
+      ),
       isGroup: attachedDatabase.typeMapping.read(
         DriftSqlType.bool,
         data['${effectivePrefix}isGroup'],
@@ -973,6 +995,10 @@ class $TagsTable extends Tags with TableInfo<$TagsTable, Tag> {
 class Tag extends DataClass implements Insertable<Tag> {
   final String id;
   final String name;
+
+  /// 两级分组的父子边：子标签指向所属组（tags.md two-level-groups）。
+  /// 组自身与未分组标签该列为空；显示记法 #组/标签 为派生，不入名。
+  final String? parentID;
   final bool isGroup;
   final bool deleted;
   final String hlc;
@@ -980,6 +1006,7 @@ class Tag extends DataClass implements Insertable<Tag> {
   const Tag({
     required this.id,
     required this.name,
+    this.parentID,
     required this.isGroup,
     required this.deleted,
     required this.hlc,
@@ -990,6 +1017,9 @@ class Tag extends DataClass implements Insertable<Tag> {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
     map['name'] = Variable<String>(name);
+    if (!nullToAbsent || parentID != null) {
+      map['parentID'] = Variable<String>(parentID);
+    }
     map['isGroup'] = Variable<bool>(isGroup);
     map['deleted'] = Variable<bool>(deleted);
     map['hlc'] = Variable<String>(hlc);
@@ -1001,6 +1031,9 @@ class Tag extends DataClass implements Insertable<Tag> {
     return TagsCompanion(
       id: Value(id),
       name: Value(name),
+      parentID: parentID == null && nullToAbsent
+          ? const Value.absent()
+          : Value(parentID),
       isGroup: Value(isGroup),
       deleted: Value(deleted),
       hlc: Value(hlc),
@@ -1016,6 +1049,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     return Tag(
       id: serializer.fromJson<String>(json['id']),
       name: serializer.fromJson<String>(json['name']),
+      parentID: serializer.fromJson<String?>(json['parentID']),
       isGroup: serializer.fromJson<bool>(json['isGroup']),
       deleted: serializer.fromJson<bool>(json['deleted']),
       hlc: serializer.fromJson<String>(json['hlc']),
@@ -1028,6 +1062,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
       'name': serializer.toJson<String>(name),
+      'parentID': serializer.toJson<String?>(parentID),
       'isGroup': serializer.toJson<bool>(isGroup),
       'deleted': serializer.toJson<bool>(deleted),
       'hlc': serializer.toJson<String>(hlc),
@@ -1038,6 +1073,7 @@ class Tag extends DataClass implements Insertable<Tag> {
   Tag copyWith({
     String? id,
     String? name,
+    Value<String?> parentID = const Value.absent(),
     bool? isGroup,
     bool? deleted,
     String? hlc,
@@ -1045,6 +1081,7 @@ class Tag extends DataClass implements Insertable<Tag> {
   }) => Tag(
     id: id ?? this.id,
     name: name ?? this.name,
+    parentID: parentID.present ? parentID.value : this.parentID,
     isGroup: isGroup ?? this.isGroup,
     deleted: deleted ?? this.deleted,
     hlc: hlc ?? this.hlc,
@@ -1054,6 +1091,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     return Tag(
       id: data.id.present ? data.id.value : this.id,
       name: data.name.present ? data.name.value : this.name,
+      parentID: data.parentID.present ? data.parentID.value : this.parentID,
       isGroup: data.isGroup.present ? data.isGroup.value : this.isGroup,
       deleted: data.deleted.present ? data.deleted.value : this.deleted,
       hlc: data.hlc.present ? data.hlc.value : this.hlc,
@@ -1066,6 +1104,7 @@ class Tag extends DataClass implements Insertable<Tag> {
     return (StringBuffer('Tag(')
           ..write('id: $id, ')
           ..write('name: $name, ')
+          ..write('parentID: $parentID, ')
           ..write('isGroup: $isGroup, ')
           ..write('deleted: $deleted, ')
           ..write('hlc: $hlc, ')
@@ -1075,13 +1114,15 @@ class Tag extends DataClass implements Insertable<Tag> {
   }
 
   @override
-  int get hashCode => Object.hash(id, name, isGroup, deleted, hlc, updatedAt);
+  int get hashCode =>
+      Object.hash(id, name, parentID, isGroup, deleted, hlc, updatedAt);
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       (other is Tag &&
           other.id == this.id &&
           other.name == this.name &&
+          other.parentID == this.parentID &&
           other.isGroup == this.isGroup &&
           other.deleted == this.deleted &&
           other.hlc == this.hlc &&
@@ -1091,6 +1132,7 @@ class Tag extends DataClass implements Insertable<Tag> {
 class TagsCompanion extends UpdateCompanion<Tag> {
   final Value<String> id;
   final Value<String> name;
+  final Value<String?> parentID;
   final Value<bool> isGroup;
   final Value<bool> deleted;
   final Value<String> hlc;
@@ -1099,6 +1141,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
   const TagsCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
+    this.parentID = const Value.absent(),
     this.isGroup = const Value.absent(),
     this.deleted = const Value.absent(),
     this.hlc = const Value.absent(),
@@ -1108,6 +1151,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
   TagsCompanion.insert({
     required String id,
     required String name,
+    this.parentID = const Value.absent(),
     required bool isGroup,
     this.deleted = const Value.absent(),
     required String hlc,
@@ -1121,6 +1165,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
   static Insertable<Tag> custom({
     Expression<String>? id,
     Expression<String>? name,
+    Expression<String>? parentID,
     Expression<bool>? isGroup,
     Expression<bool>? deleted,
     Expression<String>? hlc,
@@ -1130,6 +1175,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (name != null) 'name': name,
+      if (parentID != null) 'parentID': parentID,
       if (isGroup != null) 'isGroup': isGroup,
       if (deleted != null) 'deleted': deleted,
       if (hlc != null) 'hlc': hlc,
@@ -1141,6 +1187,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
   TagsCompanion copyWith({
     Value<String>? id,
     Value<String>? name,
+    Value<String?>? parentID,
     Value<bool>? isGroup,
     Value<bool>? deleted,
     Value<String>? hlc,
@@ -1150,6 +1197,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     return TagsCompanion(
       id: id ?? this.id,
       name: name ?? this.name,
+      parentID: parentID ?? this.parentID,
       isGroup: isGroup ?? this.isGroup,
       deleted: deleted ?? this.deleted,
       hlc: hlc ?? this.hlc,
@@ -1166,6 +1214,9 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     }
     if (name.present) {
       map['name'] = Variable<String>(name.value);
+    }
+    if (parentID.present) {
+      map['parentID'] = Variable<String>(parentID.value);
     }
     if (isGroup.present) {
       map['isGroup'] = Variable<bool>(isGroup.value);
@@ -1190,6 +1241,7 @@ class TagsCompanion extends UpdateCompanion<Tag> {
     return (StringBuffer('TagsCompanion(')
           ..write('id: $id, ')
           ..write('name: $name, ')
+          ..write('parentID: $parentID, ')
           ..write('isGroup: $isGroup, ')
           ..write('deleted: $deleted, ')
           ..write('hlc: $hlc, ')
@@ -3304,6 +3356,7 @@ typedef $$TagsTableCreateCompanionBuilder =
     TagsCompanion Function({
       required String id,
       required String name,
+      Value<String?> parentID,
       required bool isGroup,
       Value<bool> deleted,
       required String hlc,
@@ -3314,6 +3367,7 @@ typedef $$TagsTableUpdateCompanionBuilder =
     TagsCompanion Function({
       Value<String> id,
       Value<String> name,
+      Value<String?> parentID,
       Value<bool> isGroup,
       Value<bool> deleted,
       Value<String> hlc,
@@ -3336,6 +3390,11 @@ class $$TagsTableFilterComposer extends Composer<_$AppDatabase, $TagsTable> {
 
   ColumnFilters<String> get name => $composableBuilder(
     column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get parentID => $composableBuilder(
+    column: $table.parentID,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3378,6 +3437,11 @@ class $$TagsTableOrderingComposer extends Composer<_$AppDatabase, $TagsTable> {
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get parentID => $composableBuilder(
+    column: $table.parentID,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<bool> get isGroup => $composableBuilder(
     column: $table.isGroup,
     builder: (column) => ColumnOrderings(column),
@@ -3413,6 +3477,9 @@ class $$TagsTableAnnotationComposer
 
   GeneratedColumn<String> get name =>
       $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get parentID =>
+      $composableBuilder(column: $table.parentID, builder: (column) => column);
 
   GeneratedColumn<bool> get isGroup =>
       $composableBuilder(column: $table.isGroup, builder: (column) => column);
@@ -3457,6 +3524,7 @@ class $$TagsTableTableManager
               ({
                 Value<String> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
+                Value<String?> parentID = const Value.absent(),
                 Value<bool> isGroup = const Value.absent(),
                 Value<bool> deleted = const Value.absent(),
                 Value<String> hlc = const Value.absent(),
@@ -3465,6 +3533,7 @@ class $$TagsTableTableManager
               }) => TagsCompanion(
                 id: id,
                 name: name,
+                parentID: parentID,
                 isGroup: isGroup,
                 deleted: deleted,
                 hlc: hlc,
@@ -3475,6 +3544,7 @@ class $$TagsTableTableManager
               ({
                 required String id,
                 required String name,
+                Value<String?> parentID = const Value.absent(),
                 required bool isGroup,
                 Value<bool> deleted = const Value.absent(),
                 required String hlc,
@@ -3483,6 +3553,7 @@ class $$TagsTableTableManager
               }) => TagsCompanion.insert(
                 id: id,
                 name: name,
+                parentID: parentID,
                 isGroup: isGroup,
                 deleted: deleted,
                 hlc: hlc,
