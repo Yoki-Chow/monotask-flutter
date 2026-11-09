@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,9 +24,39 @@ void main() {
     } catch (_) {}
   });
 
+  /// 测试体收尾：把假时钟推过 drift stream 缓存的 grace-period 再关库，
+  /// 否则 close() 在 fake async 下等一个永不到达的时刻而挂起。
+  /// 注意：DB 侧断言一律用一次性查询（taskItemById / searchItems），
+  /// 不要 `await db.watchX().first`——first 取消订阅会让后续 pump 永久卡死。
+  Future<void> closeDb(WidgetTester tester) async {
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
+    try {
+      await db.close();
+    } catch (_) {}
+  }
+
+  /// 连续 capture 可能落在同一毫秒，updatedAt 平局时按 id 排序（随机 UUID），
+  /// 列表序不确定。按 seed.dart 先例回写 updatedAt 固定顺序（只动展示序，不动状态机）。
+  Future<void> pinOrder(List<String> titlesOldestFirst) async {
+    final base = DateTime.now().millisecondsSinceEpoch;
+    for (final (i, title) in titlesOldestFirst.indexed) {
+      await (db.update(db.taskItems)..where((t) => t.title.equals(title)))
+          .write(TaskItemsCompanion(
+              updatedAt: Value(base - (titlesOldestFirst.length - 1 - i) * 1000)));
+    }
+  }
+
+  /// StreamBuilder 切流/新订阅的第一帧 snapshot.data 为 null（渲染成空态），
+  /// drift 发射后的重绘需要再过一帧：流驱动的可见断言前统一 settle。
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+  }
+
   Future<void> pumpApp(WidgetTester tester) async {
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
-    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
   }
 
   Future<void> go(WidgetTester tester, String label) async {
@@ -37,13 +68,14 @@ void main() {
       _ => 4,
     };
     await tester.tap(find.byKey(Key('nav-item-$idx')));
-    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
   }
 
   testWidgets('判断主环：五选归类分流到对应盒子，跳过留收件箱，撤回回队首', (tester) async {
     await db.captureInboxItem(title: '去行动');
     await db.captureInboxItem(title: '去等待');
     await db.captureInboxItem(title: '去回收站');
+    await pinOrder(['去行动', '去等待', '去回收站']); // 队列确定：去回收站 → 去等待 → 去行动
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
@@ -73,25 +105,38 @@ void main() {
     await tester.pump();
     expect(find.text('去行动'), findsOneWidget);
     await tester.tap(find.byKey(const Key('judgeToTrash')));
-    await tester.pump(const Duration(milliseconds: 300));
-    await tester.pump();
+    await settle(tester);
 
     // 判断结束自动退出：收件箱剩被跳过的「去回收站」
     expect(find.byKey(const Key('judgeCard')), findsNothing);
     expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类');
 
-    // 行动页有「去行动」；等待中分段有「去等待」
+    // 主环内没有留下行动项；等待中分段有「去等待」
     await go(tester, '行动');
-    expect(find.text('去行动'), findsOneWidget);
+    expect(find.text('行动列表是空的'), findsOneWidget,
+        reason: '去行动进的是垃圾箱，行动页应空');
     await tester.tap(find.text('等待中'));
-    await tester.pump();
+    await settle(tester);
     expect(find.text('去等待'), findsOneWidget);
 
-    // 沉淀 → 回收站有「去行动」？不：进垃圾箱的是最后一张 =「去行动」
+    // 沉淀 → 回收站有「去行动」（进垃圾箱的是最后一张）
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxTrash')));
-    await tester.pump();
+    await settle(tester);
     expect(find.text('去行动'), findsOneWidget, reason: '判断选垃圾箱 = 删除路径一');
+
+    // 被跳过的「去回收站」仍在收件箱：再次判断归类行动，落行动页
+    await go(tester, '收集');
+    await tester.tap(find.byKey(const Key('openJudge')));
+    await tester.pump();
+    expect(find.byKey(const Key('judgeCard')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('judgeToAction')));
+    await settle(tester);
+    expect(find.byKey(const Key('judgeCard')), findsNothing,
+        reason: '单张队列处理完自动退出');
+    await go(tester, '行动');
+    expect(find.text('去回收站'), findsOneWidget, reason: '归类行动最终落在行动页');
+    await closeDb(tester);
   });
 
   testWidgets('行动完成：自动归档下完成即出列并进归档，可恢复原路', (tester) async {
@@ -102,49 +147,57 @@ void main() {
     expect(find.text('买猫粮'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('completeDot')).first);
-    await tester.pump(const Duration(milliseconds: 200));
-    await tester.pump();
+    await settle(tester);
     expect(find.text('买猫粮'), findsNothing, reason: '完成即出行动列表');
 
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxArchive')));
-    await tester.pump();
+    await settle(tester);
     expect(find.text('买猫粮'), findsOneWidget, reason: '默认自动归档');
 
     await tester.tap(find.text('恢复'));
-    await tester.pump();
+    await settle(tester);
     expect(find.text('买猫粮'), findsNothing, reason: '恢复回行动原盒');
 
     await go(tester, '行动');
     expect(find.text('买猫粮'), findsOneWidget);
     expect((await db.taskItemById(item.id))!.status, Status.active);
+    await closeDb(tester);
   });
 
   testWidgets('详情页删除（删除路径二）+ 回收站恢复', (tester) async {
-    await db.createItem(kind: Kind.someday, title: '学吉他');
+    final item = await db.createItem(kind: Kind.someday, title: '学吉他');
+    Finder inList(String listKey) => find.descendant(
+          of: find.byKey(Key(listKey)),
+          matching: find.text('学吉他'),
+        );
 
     await pumpApp(tester);
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxSomeday')));
-    await tester.pump();
+    await settle(tester);
+    expect(inList('somedayList'), findsOneWidget);
     await tester.tap(find.text('学吉他'));
-    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
 
+    // 右栏详情仍显示该条，消失断言按盒子列表范围取证
     await tester.tap(find.byKey(const Key('detailDelete')));
-    await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('学吉他'), findsNothing, reason: '详情删除进垃圾箱');
+    await settle(tester);
+    expect(inList('somedayList'), findsNothing, reason: '详情删除进垃圾箱');
 
     await tester.tap(find.byKey(const Key('backToBoxes')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('boxTrash')));
-    await tester.pump();
-    expect(find.text('学吉他'), findsOneWidget);
+    await settle(tester);
+    expect(inList('trashList'), findsOneWidget);
 
     await tester.tap(find.text('恢复'));
-    await tester.pump();
-    expect(find.text('学吉他'), findsNothing, reason: '恢复回收件箱');
-    final restored = (await db.watchInbox().first).single;
-    expect(restored.title, '学吉他');
+    await settle(tester);
+    expect(inList('trashList'), findsNothing, reason: '恢复回收件箱');
+    final restored = await db.taskItemById(item.id);
+    expect(restored!.kind, Kind.inbox, reason: '恢复回收件箱（回炉）');
+    expect(restored.status, Status.inbox);
+    await closeDb(tester);
   });
 
   testWidgets('项目：新建 → 子行动挂载 → 降级回炉脱离', (tester) async {
@@ -160,26 +213,32 @@ void main() {
 
     expect(find.text('装修'), findsOneWidget);
     await tester.tap(find.text('装修'));
-    await tester.pump();
-    expect(find.byKey(const Key('projectChildren')), findsOneWidget);
+    await settle(tester);
+    expect(find.text('还没有子行动'), findsOneWidget, reason: '新项目子行动为空态');
 
     await tester.enterText(find.byKey(const Key('newChildInput')), '量尺寸');
     await tester.pump();
     await tester.tap(find.byKey(const Key('addChild')));
-    await tester.pump();
+    await settle(tester);
+    expect(find.byKey(const Key('projectChildren')), findsOneWidget);
     expect(find.text('量尺寸'), findsOneWidget);
-    final project = (await db.watchProjects().first).single;
-    final child = (await db.watchChildren(project.id).first).single;
+    // DB 侧断言用一次性查询（watch 流断言见 closeDb 注释）
+    final project = (await db.searchItems('装修'))
+        .singleWhere((p) => p.kind == Kind.project);
+    final child = (await db.searchItems('量尺寸')).single;
     expect(child.parentID, project.id, reason: '子行动挂载指向项目');
 
     await tester.tap(find.byKey(const Key('demoteProject')));
-    await tester.pump();
-    expect(find.byKey(const Key('projectList')), findsOneWidget,
-        reason: '降级后回项目列表');
+    await settle(tester);
+    expect(find.text('还没有项目'), findsOneWidget,
+        reason: '唯一项目降级后回列表且为空态');
 
     final demotedChild = await db.taskItemById(child.id);
     expect(demotedChild!.parentID, isNull, reason: '项目回炉子行动脱离挂载');
-    expect((await db.watchInbox().first).map((i) => i.title), contains('装修'));
+    final demotedProject = await db.taskItemById(project.id);
+    expect(demotedProject!.kind, Kind.inbox, reason: '项目回炉收件箱');
+    expect(demotedProject.status, Status.inbox);
+    await closeDb(tester);
   });
 
   testWidgets('设置：主题切换即时生效并持久化', (tester) async {
@@ -190,6 +249,7 @@ void main() {
     await tester.pump();
     expect(themeMode.value, ThemeMode.dark, reason: '即时生效');
     expect(await db.metaGet('themeMode'), 'dark', reason: '持久化到 local_meta');
+    await closeDb(tester);
   });
 
   testWidgets('全局搜索：跨盒子命中、垃圾箱不出现', (tester) async {
@@ -203,11 +263,12 @@ void main() {
     await pumpApp(tester);
     await go(tester, '行动');
     await tester.enterText(find.byKey(const Key('globalSearch')), '牛奶');
-    await tester.pump(const Duration(milliseconds: 100));
+    await settle(tester);
 
     expect(find.byKey(const Key('searchResults')), findsOneWidget);
     expect(find.text('买牛奶'), findsOneWidget, reason: '收件命中');
     expect(find.text('续订牛奶配送'), findsOneWidget, reason: '归档命中');
     expect(find.text('牛奶盒子丢掉'), findsNothing, reason: '垃圾箱不进搜索');
+    await closeDb(tester);
   });
 }
