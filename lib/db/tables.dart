@@ -1,0 +1,99 @@
+import 'package:drift/drift.dart';
+
+import '../domain/enums.dart';
+
+/// task_items：全 App 唯一业务实体，五个盒子、日程、归档、垃圾箱都是它的投影。
+/// 列名用 named() 钉死 contracts/schema.md 的 camelCase 拼写，
+/// 否则 drift 默认 snake_case 会把 parentID 变成 parent_i_d。
+class TaskItems extends Table {
+  TextColumn get id => text()();
+  TextColumn get kind => textEnum<Kind>()();
+  TextColumn get title => text()();
+  TextColumn get note => text().nullable()();
+  TextColumn get parentID => text().nullable().named('parentID')();
+  TextColumn get status => textEnum<Status>()();
+  IntColumn get scheduledAt => integer().nullable().named('scheduledAt')();
+  IntColumn get estimatedMinutes =>
+      integer().nullable().named('estimatedMinutes')();
+  IntColumn get recurrenceDays =>
+      integer().nullable().named('recurrenceDays')();
+  IntColumn get trashedAt => integer().nullable().named('trashedAt')();
+  TextColumn get ekEventIdentifier =>
+      text().nullable().named('ekEventIdentifier')();
+  TextColumn get hlc => text()();
+  IntColumn get updatedAt => integer().named('updatedAt')();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  // 自引用外键无法用 references() 表达（构造时表实例尚不存在），
+  // 契约要求物理清除项目时子行动 ON DELETE SET NULL，不级联删除。
+  @override
+  List<String> get customConstraints => [
+    'FOREIGN KEY (parentID) REFERENCES task_items (id) ON DELETE SET NULL',
+  ];
+}
+
+class Tags extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  BoolColumn get isGroup => boolean().named('isGroup')();
+  BoolColumn get deleted => boolean().withDefault(const Constant(false))();
+  TextColumn get hlc => text()();
+  IntColumn get updatedAt => integer().named('updatedAt')();
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ItemTags extends Table {
+  TextColumn get itemID => text().named('itemID')();
+  TextColumn get tagID => text().named('tagID')();
+  TextColumn get hlc => text()();
+  IntColumn get updatedAt => integer().named('updatedAt')();
+
+  @override
+  Set<Column> get primaryKey => {itemID, tagID};
+}
+
+/// 物理删除前的留痕；recordType ∈ {task_item, tag, item_tag}。
+class Tombstones extends Table {
+  TextColumn get recordType => text().named('recordType')();
+  TextColumn get recordID => text().named('recordID')();
+  TextColumn get hlc => text()();
+  IntColumn get deletedAt => integer().named('deletedAt')();
+
+  @override
+  Set<Column> get primaryKey => {recordType, recordID};
+}
+
+class SyncPeers extends Table {
+  TextColumn get peerID => text().named('peerID')();
+  TextColumn get displayName => text().nullable().named('displayName')();
+  TextColumn get platform => text().nullable()();
+  TextColumn get lastSyncHLC => text().nullable().named('lastSyncHLC')();
+  IntColumn get lastSyncAt => integer().nullable().named('lastSyncAt')();
+
+  @override
+  Set<Column> get primaryKey => {peerID};
+}
+
+/// 合并留痕：每次同步对每条记录的动作，绝不静默丢数据的依据。
+class SyncLog extends Table {
+  IntColumn get seq => integer().autoIncrement()();
+  IntColumn get at => integer()();
+  TextColumn get direction => text()();
+  TextColumn get peerID => text().nullable().named('peerID')();
+  TextColumn get recordType => text().named('recordType')();
+  TextColumn get recordID => text().named('recordID')();
+  TextColumn get action => text()();
+  TextColumn get detail => text().nullable()();
+}
+
+class LocalMeta extends Table {
+  TextColumn get key => text()();
+  TextColumn get value => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}
