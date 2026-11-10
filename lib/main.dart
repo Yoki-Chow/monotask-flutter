@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -14,8 +15,13 @@ import 'ui/theme.dart';
 /// 回收站清理周期默认 30 天（settings.md trash-cleanup-cycle，0 = 永不）。
 const defaultTrashCycleDays = 30;
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+  // --a11y：开启框架语义树（供未来 Windows 引擎 UIA 支持成熟后使用；
+  // 当前稳定版引擎的 accessibility bridge 未激活时 UIA 树仍为空）。
+  if (args.contains('--a11y')) {
+    SemanticsBinding.instance.ensureSemantics();
+  }
   final dir = await getApplicationSupportDirectory();
   final db = AppDatabase.file(
     File('${dir.path}${Platform.pathSeparator}monotask.sqlite'),
