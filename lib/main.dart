@@ -70,6 +70,7 @@ class MonotaskApp extends StatelessWidget {
           theme: appThemeLight,
           darkTheme: appThemeDark,
           themeMode: mode,
+          materialThemeBuilder: (_, theme) => applyAppFont(theme),
           home: AppShell(
             db: db,
             themeMode: themeMode,
