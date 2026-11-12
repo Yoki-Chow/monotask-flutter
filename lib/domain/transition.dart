@@ -4,19 +4,22 @@ import 'package:uuid/uuid.dart';
 import '../db/app_database.dart';
 import 'enums.dart';
 
-/// 判断归类的五选目标，唯一合法入口形态（judge.md 归类选择器）。
+/// 判断归类的目标，唯一合法入口形态（judge.md 归类选择器 + 引导模式终点）。
 sealed class ClassifyTarget {
   const ClassifyTarget();
 }
 
 class ToAction extends ClassifyTarget {
-  const ToAction();
+  /// 延迟执行选了日期 = 带日程行动（schema.md：日程是 action 的投影，不是 kind）。
+  final int? scheduledAt;
+  const ToAction({this.scheduledAt});
 }
 
 /// 选「项目」：条目定义为行动（kind = action）并挂为 parentID 项目的子行动。
 class ToProjectAction extends ClassifyTarget {
   final String projectID;
-  const ToProjectAction(this.projectID);
+  final int? scheduledAt;
+  const ToProjectAction(this.projectID, {this.scheduledAt});
 }
 
 class ToWaiting extends ClassifyTarget {
@@ -25,6 +28,17 @@ class ToWaiting extends ClassifyTarget {
 
 class ToSomeday extends ClassifyTarget {
   const ToSomeday();
+}
+
+/// 引导 Q1b「参考资料」：判断是 kind = reference 的唯一到达路径（judge.md）。
+class ToReference extends ClassifyTarget {
+  const ToReference();
+}
+
+/// 「项目 → 新建」/ 引导多步骤：卡片本身转为项目容器（id/title 不变，标题即项目名），
+/// 不是把卡片挂到新项目下当子行动（judge.md Gotchas）。
+class ToNewProject extends ClassifyTarget {
+  const ToNewProject();
 }
 
 class ToTrash extends ClassifyTarget {
@@ -62,9 +76,14 @@ class TransitionService {
       }
 
       switch (target) {
-        case ToAction():
-          await _patch(id, kind: Value(Kind.action), status: Value(Status.active));
-        case ToProjectAction(:final projectID):
+        case ToAction(:final scheduledAt):
+          await _patch(
+            id,
+            kind: Value(Kind.action),
+            status: Value(Status.active),
+            scheduledAt: _nullableOrAbsent(scheduledAt),
+          );
+        case ToProjectAction(:final projectID, :final scheduledAt):
           final project = await _reload(projectID);
           if (project.kind != Kind.project) {
             throw StateError(
@@ -76,11 +95,16 @@ class TransitionService {
             kind: Value(Kind.action),
             status: Value(Status.active),
             parentID: Value(projectID),
+            scheduledAt: _nullableOrAbsent(scheduledAt),
           );
         case ToWaiting():
           await _patch(id, kind: Value(Kind.waiting), status: Value(Status.active));
         case ToSomeday():
           await _patch(id, kind: Value(Kind.someday), status: Value(Status.active));
+        case ToReference():
+          await _patch(id, kind: Value(Kind.reference), status: Value(Status.active));
+        case ToNewProject():
+          await _patch(id, kind: Value(Kind.project), status: Value(Status.active));
         case ToTrash():
           await _patch(
             id,
@@ -92,6 +116,39 @@ class TransitionService {
     });
   }
 
+  /// 引导「立即执行 → 完成」：归类 + 完成同事务一次过卡（judge.md Gotchas：
+  /// 判断里唯一一次过卡改两次状态的路径）。inbox 卡无 recurrenceDays，
+  /// 不走 complete 的周期派生；完成停在 completed，不接自动归档，
+  /// 撤回依赖 toInbox 放行的 completed（从已完成直达收件箱）。
+  /// projectID 非空 = 挂为该项目的已完成子行动（不能新建项目，judge.md）。
+  Future<TaskItem> classifyAndComplete(String id, {String? projectID}) async {
+    await db.ensureReady();
+    return db.transaction(() async {
+      final item = await _reload(id);
+      if (item.kind != Kind.inbox || item.status != Status.inbox) {
+        throw StateError(
+          'classifyAndComplete only from inbox, got ${item.kind}/${item.status}',
+        );
+      }
+      if (projectID != null) {
+        final project = await _reload(projectID);
+        if (project.kind != Kind.project) {
+          throw StateError(
+            'classifyAndComplete target is not a project: $projectID (${project.kind})',
+          );
+        }
+      }
+      await _patch(
+        id,
+        kind: Value(Kind.action),
+        status: Value(Status.completed),
+        parentID:
+            projectID == null ? const Value.absent() : Value(projectID),
+      );
+      return _reload(id);
+    });
+  }
+
   /// 回炉 / 撤回共用端点：清 scheduledAt、脱离 parentID，trashed 清空。
   /// 撤回 = 归类的显式反向迁移（judge.md），回炉 = 活跃条目回 inbox（schema.md）。
   /// 项目回炉时子行动挂载一并脱离（projects.md demote-to-inbox）。
@@ -99,9 +156,11 @@ class TransitionService {
     await db.ensureReady();
     return db.transaction(() async {
       final item = await _reload(id);
-      if (item.status != Status.active && item.status != Status.trashed) {
+      if (item.status != Status.active &&
+          item.status != Status.trashed &&
+          item.status != Status.completed) {
         throw StateError(
-          'toInbox only from active/trashed, got ${item.status}',
+          'toInbox only from active/trashed/completed, got ${item.status}',
         );
       }
       await _patch(
@@ -222,6 +281,9 @@ class TransitionService {
   }
 
   // Value.absent() = 不动该列，Value(null) = 清空；hlc/updatedAt 每次必打。
+  static Value<int> _nullableOrAbsent(int? millis) =>
+      millis == null ? const Value.absent() : Value(millis);
+
   Future<void> _patch(
     String id, {
     Value<Kind> kind = const Value.absent(),

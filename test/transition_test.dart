@@ -239,4 +239,128 @@ void main() {
 
     await expectLater(tx.trash(archivedItem.id), throwsA(isA<StateError>()));
   });
+
+  // ---- 引导模式领域扩展（judge.md 判据 9-17 的数据层地基） ----
+
+  test('classify to reference: kind=reference active（判据10，reference 唯一到达路径）', () async {
+    final item = await seedItem(id: 'ref-1');
+
+    final result = await tx.classify(item.id, const ToReference());
+
+    expect(result.kind, Kind.reference);
+    expect(result.status, Status.active);
+  });
+
+  test('classify to new project: card itself becomes project, title kept（判据11/13）', () async {
+    final item = await seedItem(id: 'np-1');
+
+    final result = await tx.classify(item.id, const ToNewProject());
+
+    expect(result.kind, Kind.project);
+    expect(result.status, Status.active);
+    expect(result.title, 'T-np-1');
+    expect(result.id, item.id, reason: '卡片本身转项目容器，不新建条目');
+  });
+
+  test('classify to action carries scheduledAt（判据15 带日程行动）', () async {
+    final item = await seedItem(id: 'd-1');
+
+    final result = await tx.classify(item.id, const ToAction(scheduledAt: 999));
+
+    expect(result.kind, Kind.action);
+    expect(result.status, Status.active);
+    expect(result.scheduledAt, 999);
+  });
+
+  test('classify to project action carries scheduledAt（判据15 挂项目带日程）', () async {
+    await seedItem(id: 'proj-1', kind: Kind.project, status: Status.active);
+    final item = await seedItem(id: 'd-2');
+
+    final result = await tx.classify(
+      item.id,
+      const ToProjectAction('proj-1', scheduledAt: 888),
+    );
+
+    expect(result.parentID, 'proj-1');
+    expect(result.scheduledAt, 888);
+  });
+
+  test('classifyAndComplete: standalone action completed in one pass（判据14 不关联）', () async {
+    final item = await seedItem(id: 'e-1');
+
+    final result = await tx.classifyAndComplete(item.id);
+
+    expect(result.kind, Kind.action);
+    expect(result.status, Status.completed);
+    expect(result.parentID, isNull);
+  });
+
+  test('classifyAndComplete: completed child of project（判据14 关联已有项目）', () async {
+    await seedItem(id: 'proj-1', kind: Kind.project, status: Status.active);
+    final item = await seedItem(id: 'e-2');
+
+    final result = await tx.classifyAndComplete(item.id, projectID: 'proj-1');
+
+    expect(result.kind, Kind.action);
+    expect(result.status, Status.completed);
+    expect(result.parentID, 'proj-1');
+  });
+
+  test('classifyAndComplete rejects non-inbox', () async {
+    final item = await seedItem(id: 'e-3', kind: Kind.action, status: Status.active);
+
+    await expectLater(
+      tx.classifyAndComplete(item.id),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('classifyAndComplete rejects non-project target and rolls back', () async {
+    final notAProject = await seedItem(id: 'plain-2', kind: Kind.action, status: Status.active);
+    final item = await seedItem(id: 'e-4');
+
+    await expectLater(
+      tx.classifyAndComplete(item.id, projectID: notAProject.id),
+      throwsA(isA<StateError>()),
+    );
+    expect((await db.taskItemById(item.id))!.status, Status.inbox,
+        reason: '迁移应整体失败，收件箱条目不变');
+  });
+
+  test('toInbox from completed returns straight to inbox（判据14 撤回直达）', () async {
+    final item = await seedItem(id: 'e-5');
+
+    await tx.classifyAndComplete(item.id);
+    final result = await tx.toInbox(item.id);
+
+    expect(result.kind, Kind.inbox);
+    expect(result.status, Status.inbox);
+    expect(result.parentID, isNull);
+    expect(result.scheduledAt, isNull);
+  });
+
+  test('toInbox from completed project demotes children（判据11/14 项目回炉）', () async {
+    final seeded = await seedItem(id: 'np-2');
+    final project = await tx.classify(seeded.id, const ToNewProject());
+    final child = await seedItem(
+      id: 'c-1',
+      kind: Kind.action,
+      status: Status.active,
+      parentID: project.id,
+    );
+    await tx.complete(project.id);
+
+    await tx.toInbox(project.id);
+
+    expect((await db.taskItemById(project.id))!.kind, Kind.inbox);
+    expect((await db.taskItemById(child.id))!.parentID, isNull,
+        reason: '项目回炉子行动一并脱离');
+  });
+
+  test('toInbox still rejects archived（回归）', () async {
+    final item = await seedItem(id: 'a-9', kind: Kind.action, status: Status.completed);
+    await tx.archive(item.id);
+
+    await expectLater(tx.toInbox(item.id), throwsA(isA<StateError>()));
+  });
 }
