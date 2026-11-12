@@ -74,13 +74,21 @@ class _JudgeDeckState extends State<JudgeDeck> {
     }
   }
 
+  /// 标签挂载失败不阻断过卡：kind/status 已落库即是真相源，标签可重打；
+  /// 若在此中断，指针会停在已归类的卡上（再点归类报错、撤回栈缺条目）。
+  Future<void> _attachTagsQuietly(String id) async {
+    if (_selectedTags.isEmpty) return;
+    try {
+      await _tags.attachTags(id, _selectedTags.toList());
+    } catch (_) {}
+  }
+
   Future<void> _classify(String id, ClassifyTarget target) async {
     await _ts.classify(id, target);
-    if (_selectedTags.isNotEmpty &&
-        (target is ToAction ||
-            target is ToProjectAction ||
-            target is ToNewProject)) {
-      await _tags.attachTags(id, _selectedTags.toList());
+    if (target is ToAction ||
+        target is ToProjectAction ||
+        target is ToNewProject) {
+      await _attachTagsQuietly(id);
     }
     _undo.add(id);
     _advance();
@@ -89,9 +97,7 @@ class _JudgeDeckState extends State<JudgeDeck> {
   /// 引导「立即执行 → 完成」：归类 + 完成一次过卡；完成形态是行动，标签随落库。
   Future<void> _classifyAndComplete(String id, {String? projectID}) async {
     await _ts.classifyAndComplete(id, projectID: projectID);
-    if (_selectedTags.isNotEmpty) {
-      await _tags.attachTags(id, _selectedTags.toList());
-    }
+    await _attachTagsQuietly(id);
     _undo.add(id);
     _advance();
   }

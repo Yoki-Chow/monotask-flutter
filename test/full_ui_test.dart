@@ -346,6 +346,36 @@ void main() {
     await closeDb(tester);
   });
 
+  testWidgets('判断标签失效不阻断过卡：归类照常落库、队列推进、失效标签不挂', (tester) async {
+    final tagSvc = TagService(db);
+    final fragile = await tagSvc.createTag(name: '易失标签');
+    await db.captureInboxItem(title: '带失效标签的卡');
+
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('openJudge')));
+    await tester.pump();
+
+    // 选好标签确认后、归类前，标签在库侧被删除（模拟极小窗口内失效）
+    await tester.tap(find.byKey(const Key('judgeTagsToggle')));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('tagOption-${fragile.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+    await tagSvc.deleteTag(fragile.id);
+
+    await tester.tap(find.byKey(const Key('judgeToAction')));
+    await settle(tester);
+
+    expect(find.byKey(const Key('judgeCard')), findsNothing,
+        reason: '标签挂载抛错不阻断过卡，单张队列正常退出');
+    final item = (await db.searchItems('带失效标签的卡')).single;
+    expect(item.kind, Kind.action, reason: '归类已成功落库');
+    expect(await db.tagsForItem(item.id), isEmpty, reason: '失效标签不挂载');
+    await closeDb(tester);
+  });
+
   testWidgets('详情页标签：行动可挂可摘、显示 #组/标签；收件条目无打标签入口（tags.md 判据 5）', (tester) async {
     final tagSvc = TagService(db);
     final work = await tagSvc.createTag(name: '工作', isGroup: true);
