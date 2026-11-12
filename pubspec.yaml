@@ -53,6 +53,11 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  # 注意：integration_test 在依赖里时，flutter build apk --debug 产物经 am start
+  # 普通启动会在首个平台通道调用挂死（API 36 模拟器实测）；release 构建不含
+  # dev 依赖、不受影响。视觉/持久化取证走 release APK，见 verify-monotask-android。
+  integration_test:
+    sdk: flutter
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
