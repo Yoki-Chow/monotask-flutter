@@ -48,10 +48,9 @@ class _DetailPaneState extends State<DetailPane> {
   /// 垃圾箱迁移（删除路径二）：详情以右侧 sheet 承载后，
   /// 删除即关闭 sheet，避免屏障挡住背后的列表操作。
   Future<void> _trashAndClose(TaskItem item) async {
+    final nav = Navigator.of(context, rootNavigator: true);
     await _ts.trash(item.id);
-    if (Navigator.of(context, rootNavigator: true).canPop()) {
-      Navigator.of(context, rootNavigator: true).pop();
-    }
+    if (nav.canPop()) nav.pop();
   }
 
   @override

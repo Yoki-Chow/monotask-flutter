@@ -419,8 +419,9 @@ void main() {
     await settle(tester);
     expect(await db.tagsForItem(action.id), isEmpty, reason: '取消选择即摘除');
 
-    // 收件条目详情无标签入口（先关掉上一条目的详情 sheet）
-    await tester.tap(find.byKey(const Key('shad_sheet_close_icon')), warnIfMissed: false);
+    // 收件条目详情无标签入口（先点 barrier 关掉上一条目的详情 sheet：
+    // sheet 从右侧 340px 滑入，barrier dismissible 默认开）
+    await tester.tapAt(const Offset(10, 300));
     await tester.pumpAndSettle();
     await go(tester, '收集');
     await tester.tap(find.text('想学陶艺'));
