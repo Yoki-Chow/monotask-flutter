@@ -30,6 +30,8 @@ Future<void> main(List<String> args) async {
   }
   // Windows：隐藏原生标题栏（自绘控制按钮见 app_shell），设最小尺寸防布局挤碎。
   // 其他平台（Android 原型）无窗口概念，跳过。
+  // 注意：只设选项，不在这里 show()——窗口显示交给 runner 的首帧回调
+  // （flutter_window.cpp SetNextFrameCallback），提前 show 会拿到白屏窗口。
   if (Platform.isWindows) {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
@@ -39,10 +41,6 @@ Future<void> main(List<String> args) async {
         title: 'monotask',
         titleBarStyle: TitleBarStyle.hidden,
       ),
-      () async {
-        await windowManager.show();
-        await windowManager.focus();
-      },
     );
   }
   final dir = await getApplicationSupportDirectory();
