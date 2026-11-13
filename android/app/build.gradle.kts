@@ -7,7 +7,8 @@ plugins {
 android {
     namespace = "dev.monotask.monotask"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = flutter.ndkVersion
+    // 无原生 C/C++ 代码：sqlite3 走 vendored 预编译 .so（native assets hook），
+    // 不声明 ndkVersion，避免 AGP 强制拉取整个 NDK（约 4GB）。
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

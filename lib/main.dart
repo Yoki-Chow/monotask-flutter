@@ -10,7 +10,12 @@ import 'db/app_database.dart';
 import 'db/seed.dart';
 import 'domain/markdown_exporter.dart';
 import 'ui/app_shell.dart';
+import 'ui/prototype/android_shell_prototype.dart';
 import 'ui/theme.dart';
+
+/// PROTOTYPE 开关：--dart-define=ANDROID_SHELL_PROTO=true 时挂安卓壳层原型，
+/// 否则走正式壳层（Windows 侧栏工作台）。原型代码见 ui/prototype/，选型后整体丢弃。
+const _androidShellProto = bool.fromEnvironment('ANDROID_SHELL_PROTO');
 
 /// 回收站清理周期默认 30 天（settings.md trash-cleanup-cycle，0 = 永不）。
 const defaultTrashCycleDays = 30;
@@ -71,12 +76,19 @@ class MonotaskApp extends StatelessWidget {
           darkTheme: appThemeDark,
           themeMode: mode,
           materialThemeBuilder: (_, theme) => applyAppFont(theme),
-          home: AppShell(
-            db: db,
-            themeMode: themeMode,
-            pickDirectory: pickDirectory,
-            runExport: runExport,
-          ),
+          home: _androidShellProto
+              ? AndroidShellPrototype(
+                  db: db,
+                  themeMode: themeMode,
+                  pickDirectory: pickDirectory,
+                  runExport: runExport,
+                )
+              : AppShell(
+                  db: db,
+                  themeMode: themeMode,
+                  pickDirectory: pickDirectory,
+                  runExport: runExport,
+                ),
         );
       },
     );
