@@ -178,10 +178,12 @@ void main() {
     expect(inList('somedayList'), findsOneWidget);
     await tester.tap(find.text('学吉他'));
     await settle(tester);
+    // 详情改为右侧 sheet 滑入：等滑入动画走完再点删除按钮。
+    await tester.pumpAndSettle();
 
     // 右栏详情仍显示该条，消失断言按盒子列表范围取证
     await tester.tap(find.byKey(const Key('detailDelete')));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(inList('somedayList'), findsNothing, reason: '详情删除进垃圾箱');
 
     await tester.tap(find.byKey(const Key('backToBoxes')));
@@ -386,7 +388,8 @@ void main() {
     await pumpApp(tester);
     await go(tester, '行动');
     await tester.tap(find.text('浇花'));
-    await settle(tester);
+    // 详情改为右侧 sheet 滑入：等滑入动画走完再操作详情内控件。
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('detailTags')), findsOneWidget, reason: '行动详情有标签区');
 
     // 挂 #工作/深排
@@ -416,10 +419,12 @@ void main() {
     await settle(tester);
     expect(await db.tagsForItem(action.id), isEmpty, reason: '取消选择即摘除');
 
-    // 收件条目详情无标签入口
+    // 收件条目详情无标签入口（先关掉上一条目的详情 sheet）
+    await tester.tap(find.byKey(const Key('shad_sheet_close_icon')), warnIfMissed: false);
+    await tester.pumpAndSettle();
     await go(tester, '收集');
     await tester.tap(find.text('想学陶艺'));
-    await settle(tester);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('detailTags')), findsNothing, reason: '收件不承载标签');
     await closeDb(tester);
   });

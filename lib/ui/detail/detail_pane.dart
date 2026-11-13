@@ -45,6 +45,15 @@ class _DetailPaneState extends State<DetailPane> {
     await op();
   }
 
+  /// 垃圾箱迁移（删除路径二）：详情以右侧 sheet 承载后，
+  /// 删除即关闭 sheet，避免屏障挡住背后的列表操作。
+  Future<void> _trashAndClose(TaskItem item) async {
+    await _ts.trash(item.id);
+    if (Navigator.of(context, rootNavigator: true).canPop()) {
+      Navigator.of(context, rootNavigator: true).pop();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
@@ -265,7 +274,7 @@ class _DetailPaneState extends State<DetailPane> {
               ),
               ShadButton.destructive(
                 key: const Key('detailDelete'),
-                onPressed: () => _run(() => _ts.trash(item.id)),
+                onPressed: () => _run(() => _trashAndClose(item)),
                 child: const Text('移到垃圾箱'),
               ),
             ],
