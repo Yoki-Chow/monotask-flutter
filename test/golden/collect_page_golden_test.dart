@@ -8,9 +8,9 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 收集页浅色 golden，对照 design/pages/02-收集 基础页（内容区 1196x860）。
+/// 收集页 golden，对照 design/pages/02-收集（浅色）与 12-深色主题-p01（深色）。
 /// 数据按设计稿造同构的 6 条（含说明、采集时间 今天 / 昨天 / 周一），
-/// 面板里带着未提交的草稿（标题 + 描述）。空态 / 收起 / 深色随 PR12 补齐。
+/// 面板里带着未提交的草稿（标题 + 描述）。空态 / 收起变体不再单独出图。
 void main() {
   Future<void> seed(AppDatabase db) async {
     final now = DateTime.now();
@@ -50,7 +50,7 @@ void main() {
     await capture('打印机墨盒型号 TN-2436', updatedAt: at(-1, 18, 0));
   }
 
-  testWidgets('收集页 · 浅色', (tester) async {
+  Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
     await seed(db);
     final draft = CaptureDraft()
@@ -62,7 +62,7 @@ void main() {
     await tester.runAsync(loadGoldenFonts);
     await tester.pumpWidget(
       goldenHarness(
-        dark: false,
+        dark: dark,
         size: const Size(1196, 860),
         child: Builder(
           builder: (context) => ColoredBox(
@@ -72,10 +72,17 @@ void main() {
         ),
       ),
     );
-    await expectGolden(tester, 'goldens/collect_page.light.png');
+    await expectGolden(
+      tester,
+      'goldens/collect_page.${dark ? 'dark' : 'light'}.png',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     await db.close().catchError((_) {});
-  });
+  }
+
+  testWidgets('收集页 · 浅色', (tester) => shoot(tester, false));
+
+  testWidgets('收集页 · 深色（12-深色主题-p01）', (tester) => shoot(tester, true));
 }

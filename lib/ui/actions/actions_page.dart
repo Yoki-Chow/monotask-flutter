@@ -43,6 +43,10 @@ class ActionsPage extends StatefulWidget {
   /// 加载失败态「打开日志目录」；null 隐藏按钮。
   final VoidCallback? onOpenLogs;
 
+  /// 主列表流注入点：测试注入报错流触发加载失败态（01-行动-加载失败），
+  /// 生产为 null 走 db.watchActions() / watchWaiting() / watchActionsTagged()。
+  final Stream<List<TaskItem>> Function()? watchActionsOverride;
+
   const ActionsPage({
     super.key,
     required this.db,
@@ -50,6 +54,7 @@ class ActionsPage extends StatefulWidget {
     this.arg,
     this.savedViews,
     this.onOpenLogs,
+    this.watchActionsOverride,
   });
 
   @override
@@ -212,7 +217,10 @@ class _ActionsPageState extends State<ActionsPage> {
       _loadError = null;
     }
     try {
-      final stream = _scope == _Scope.waiting
+      final override = widget.watchActionsOverride;
+      final stream = override != null
+          ? override()
+          : _scope == _Scope.waiting
           ? widget.db.watchWaiting()
           : _tagFilterID == null
           ? widget.db.watchActions()

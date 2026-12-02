@@ -7,10 +7,9 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 判断页浅色 golden，对照 design/pages/03-判断 基础页（内容区 1196x860）：
+/// 判断页 golden，对照 design/pages/03-判断（浅色）与 12-深色主题-p02（深色）：
 /// 第 3 张 · 共 6 张，卡片「奇怪的报错：hydronic 管路冲突」+ 描述，「行动」行选中。
 /// 队列按 updatedAt 倒序，前两张（墨盒 11:30、gh-cli 10:40）跳过后到达设计稿的第三张。
-/// 引导模式（07-判断引导）随 PR6、完成页 / 深色随 PR12 补齐。
 void main() {
   Future<void> seed(AppDatabase db) async {
     final now = DateTime.now();
@@ -45,7 +44,7 @@ void main() {
     await capture('每周跑步 3 次可行吗？', updatedAt: at(-2, 9, 0));
   }
 
-  testWidgets('判断页 · 浅色', (tester) async {
+  Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
     await seed(db);
     tester.view.physicalSize = const Size(1440, 900);
@@ -54,7 +53,7 @@ void main() {
     await tester.runAsync(loadGoldenFonts);
     await tester.pumpWidget(
       goldenHarness(
-        dark: false,
+        dark: dark,
         size: const Size(1196, 860),
         child: Builder(
           builder: (context) => ColoredBox(
@@ -75,10 +74,17 @@ void main() {
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await tester.pump();
     expect(find.text('第 3 张 · 共 6 张'), findsOneWidget);
-    await expectGolden(tester, 'goldens/judge_page.light.png');
+    await expectGolden(
+      tester,
+      'goldens/judge_page.${dark ? 'dark' : 'light'}.png',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     await db.close().catchError((_) {});
-  });
+  }
+
+  testWidgets('判断页 · 浅色', (tester) => shoot(tester, false));
+
+  testWidgets('判断页 · 深色（12-深色主题-p02）', (tester) => shoot(tester, true));
 }

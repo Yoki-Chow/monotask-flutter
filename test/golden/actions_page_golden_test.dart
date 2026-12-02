@@ -10,10 +10,10 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 import '../ui_test_support.dart' show pinItemOrder;
 import 'golden_support.dart';
 
-/// 行动页浅色 golden，对照 design/pages/01-行动 基础页（内容区 1196x860：
-/// 1440 画布减侧栏 244、减标题栏 40）。数据按设计稿造同构的 8 条：
+/// 行动页 golden，对照 design/pages/01-行动（浅色）与 12-深色主题-p00（深色，
+/// 布局同浅色、色板反转）。数据按设计稿造同构的 8 条：
 /// 今天 3（含说明 / 项目 / 循环 / 时间 chip）、明天 1、以后 2、等待中 2。
-/// 深色与多选 / 空态等变体随 feat/ui-dark（PR12）补齐。
+/// 多选 / 空态等变体不再单独出图（shared_components 已覆盖状态组件）。
 void main() {
   Future<void> seed(AppDatabase db) async {
     final tags = TagService(db);
@@ -96,7 +96,7 @@ void main() {
     );
   }
 
-  testWidgets('行动页 · 浅色', (tester) async {
+  Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
     await seed(db);
     tester.view.physicalSize = const Size(1440, 900);
@@ -105,7 +105,7 @@ void main() {
     await tester.runAsync(loadGoldenFonts);
     await tester.pumpWidget(
       goldenHarness(
-        dark: false,
+        dark: dark,
         size: const Size(1196, 860),
         // 页面本身不画底色（壳层负责），截图时垫一层主题背景，PNG 才不是透明底。
         child: Builder(
@@ -117,12 +117,19 @@ void main() {
       ),
     );
     await tester.pump(const Duration(milliseconds: 300));
-    await expectGolden(tester, 'goldens/actions_page.light.png');
+    await expectGolden(
+      tester,
+      'goldens/actions_page.${dark ? 'dark' : 'light'}.png',
+    );
     // 与 closeTestDb 同规则：先卸载、推过 drift 的缓存计时器再关库；
     // 不能在 runAsync 里 close——drift 的 Timer.run 挂在 fake 时钟上，真实异步区永远等不到。
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     await db.close().catchError((_) {});
-  });
+  }
+
+  testWidgets('行动页 · 浅色', (tester) => shoot(tester, false));
+
+  testWidgets('行动页 · 深色（12-深色主题-p00）', (tester) => shoot(tester, true));
 }

@@ -10,12 +10,12 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 沉淀页浅色 golden，对照 design/pages/05-沉淀 基础页（内容区 1196x860）：
+/// 沉淀页 golden，对照 design/pages/05-沉淀（浅色）与 12-深色主题-p04（深色）：
 /// 头部分段控件 卡片/列表、四张分区卡（未来可能会选中）、未来可能会详情
 /// （条目行 + 回炉 / 升级为行动）、底部 回顾 / 统计 入口条。
-/// 列表视图 / 回收站选中 / 回收站空 随 PR12 复核补齐；同步失败无同步通道不落。
+/// 列表视图 / 回收站选中 / 回收站空变体不再单独出图；同步失败无同步通道不落。
 void main() {
-  testWidgets('沉淀页 · 浅色', (tester) async {
+  Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
     final ts = TransitionService(db);
     final tagSvc = TagService(db);
@@ -85,7 +85,7 @@ void main() {
     await tester.runAsync(loadGoldenFonts);
     await tester.pumpWidget(
       goldenHarness(
-        dark: false,
+        dark: dark,
         size: const Size(1196, 860),
         child: Builder(
           builder: (context) => ColoredBox(
@@ -97,10 +97,17 @@ void main() {
     );
     await tester.pump();
     await tester.pumpAndSettle();
-    await expectGolden(tester, 'goldens/boxes_page.light.png');
+    await expectGolden(
+      tester,
+      'goldens/boxes_page.${dark ? 'dark' : 'light'}.png',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     await db.close().catchError((_) {});
-  });
+  }
+
+  testWidgets('沉淀页 · 浅色', (tester) => shoot(tester, false));
+
+  testWidgets('沉淀页 · 深色（12-深色主题-p04）', (tester) => shoot(tester, true));
 }

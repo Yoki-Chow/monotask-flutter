@@ -30,11 +30,16 @@ class JudgePage extends StatefulWidget {
   /// 加载失败态「打开日志目录」；null 隐藏按钮。
   final VoidCallback? onOpenLogs;
 
+  /// 快照加载注入点：测试注入抛异常的假件触发加载失败态（03-判断-加载失败），
+  /// 生产为 null 走 db.inboxSnapshot()。
+  final Future<List<TaskItem>> Function()? inboxSnapshotOverride;
+
   const JudgePage({
     super.key,
     required this.db,
     required this.onExit,
     this.onOpenLogs,
+    this.inboxSnapshotOverride,
   });
 
   @override
@@ -116,7 +121,8 @@ class _JudgePageState extends State<JudgePage> {
       final order = await widget.db.metaGet(_orderKey);
       final relief = await widget.db.metaGet(_reliefKey);
       final tags = await widget.db.allTags();
-      final items = await widget.db.inboxSnapshot();
+      final snapshot = widget.inboxSnapshotOverride;
+      final items = await (snapshot?.call() ?? widget.db.inboxSnapshot());
       if (!mounted) return;
       setState(() {
         _lifo = order != 'fifo';

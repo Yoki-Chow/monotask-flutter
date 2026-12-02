@@ -10,11 +10,12 @@ import 'package:monotask/main.dart';
 
 import 'golden_support.dart';
 
-/// 项目页浅色 golden，对照 design/pages/04-项目 基础页（整窗 1440x900）：
-/// 项目卡列表（选中行 accentSoft）+ 子行动卡（完成圈 / 今天 20:00）+ 右栏详情。
-/// 预计日期用固定远期 2027-03-01（scheduleLabel 渲染「2027年3月1日」，不随运行日漂移）。
+/// 项目页 golden，对照 design/pages/04-项目（浅色整窗 1440x900）与
+/// 12-深色主题-p03（深色）。项目卡列表（选中行 accentSoft）+ 子行动卡
+/// （完成圈 / 今天 20:00）+ 右栏详情。预计日期用固定远期 2027-03-01
+/// （scheduleLabel 渲染「2027年3月1日」，不随运行日漂移）。
 void main() {
-  testWidgets('项目页 · 浅色', (tester) async {
+  Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
     await db.metaSet('archiveMode', 'manual');
     final ts = TransitionService(db);
@@ -98,8 +99,11 @@ void main() {
     await tester.runAsync(loadGoldenFonts);
     await tester.pumpWidget(
       goldenHarness(
-        dark: false,
-        child: MonotaskApp(db: db, themeMode: ValueNotifier(ThemeMode.light)),
+        dark: dark,
+        child: MonotaskApp(
+          db: db,
+          themeMode: ValueNotifier(dark ? ThemeMode.dark : ThemeMode.light),
+        ),
       ),
     );
     await tester.pump();
@@ -109,10 +113,17 @@ void main() {
     // 选中首个项目并打开右栏详情（04 p00 三栏状态）。
     await tester.tap(find.byKey(Key('project-row-${p1.id}')));
     await tester.pumpAndSettle();
-    await expectGolden(tester, 'goldens/projects_page.light.png');
+    await expectGolden(
+      tester,
+      'goldens/projects_page.${dark ? 'dark' : 'light'}.png',
+    );
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
     await db.close().catchError((_) {});
-  });
+  }
+
+  testWidgets('项目页 · 浅色', (tester) => shoot(tester, false));
+
+  testWidgets('项目页 · 深色（12-深色主题-p03）', (tester) => shoot(tester, true));
 }
