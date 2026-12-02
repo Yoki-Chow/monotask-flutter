@@ -245,7 +245,9 @@ void main() {
 
     await tester.tap(find.byKey(const Key('guideQ1Action')));
     await tester.pump();
-    expect(find.text('下一步行动是什么？需要多步骤完成吗？'), findsOneWidget);
+    expect(find.text('它需要多个步骤吗？'), findsOneWidget);
+    expect(find.text('需要行动 → 需要多步骤完成吗？'), findsOneWidget,
+        reason: '面包屑保留完整问题链文案（07-第二问 422,190）');
     await tester.tap(find.byKey(const Key('guideQ2Multi')));
     await settle(tester);
 
@@ -475,7 +477,11 @@ void main() {
     await pumpApp(tester);
     await enterGuide(tester);
 
-    expect(find.byKey(const Key('guideBack')), findsNothing, reason: '第一问无上一级');
+    expect(find.byKey(const Key('guideBack')), findsOneWidget);
+    // 第一问按钮置灰（07 第一问 340,844 jg_dis 覆层）：点击不离开第一问
+    await tester.tap(find.byKey(const Key('guideBack')));
+    await tester.pump();
+    expect(find.text('这是什么？需要采取行动吗？'), findsOneWidget);
 
     // qNext 返回 → 回到多步骤问
     await tester.tap(find.byKey(const Key('guideQ1Action')));
@@ -485,7 +491,7 @@ void main() {
     expect(find.byKey(const Key('guideBack')), findsOneWidget);
     await tester.tap(find.byKey(const Key('guideBack')));
     await tester.pump();
-    expect(find.text('下一步行动是什么？需要多步骤完成吗？'), findsOneWidget);
+    expect(find.text('它需要多个步骤吗？'), findsOneWidget);
 
     // 延迟页返回 → 回到接下来该
     await tester.tap(find.byKey(const Key('guideQ2Single')));

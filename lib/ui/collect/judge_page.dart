@@ -65,6 +65,7 @@ class _JudgePageState extends State<JudgePage> {
   final List<({String id, String tally})> _undo = [];
   final Map<String, int> _tally = {};
   bool _guide = false; // 引导模式：不跨会话保留（judge.md guide-mode）
+  GuideStep _guideStep = GuideStep.qAction; // 引导当前问（顶栏副标题跟随）
   bool _lifo = true;
   bool _relief = false;
   ClassifyTarget? _choice; // 普通模式已选归类，确认过卡才落库
@@ -366,9 +367,10 @@ class _JudgePageState extends State<JudgePage> {
     );
   }
 
-  /// 顶栏（03-判断 100..134）：标题占位 120，副标题 130 宽 + 10 + 进度条 160x5（wide 才显示）；
-  /// 右侧依次 顺序 / 引导模式 / 撤回 / 减压出口 / 关闭，间距 12。
-  /// minimal（≤900）：副标题隐藏、按钮缩短为 LIFO / 引导，保证 800 宽不溢出。
+  /// 顶栏（03-判断 100..134 / 07-判断引导 318..164）：引导模式标题「判断 · 引导模式」，
+  /// 副标题「第 N 问 · 共 M 问」（guide 顶栏 1200..1416,104）：撤回 / 退出引导 / 跳过 / 关闭；
+  /// 普通模式右侧 顺序 / 引导模式 / 撤回 / 减压出口 / 关闭，间距 12。
+  /// minimal（≤900）：副标题隐藏、按钮缩短，保证 800 宽不溢出。
   Widget _header(ShellLayout layout) {
     final total = _queue?.length ?? 0;
     final minimal = layout == ShellLayout.minimal;
@@ -377,14 +379,16 @@ class _JudgePageState extends State<JudgePage> {
       subtitle = null;
     } else if (_done) {
       subtitle = '已全部过卡';
+    } else if (_guide) {
+      subtitle = _guideStep.stageLabel;
     } else {
       subtitle = '第 ${_index + 1} 张 · 共 $total 张';
     }
     final gap = const SizedBox(width: AppTokens.space3);
     final colors = ShadTheme.of(context).colorScheme;
     return PageHeader(
-      title: '判断',
-      titleWidth: 120,
+      title: _guide ? '判断 · 引导模式' : '判断',
+      titleWidth: _guide ? 220 : 120,
       subtitle: subtitle,
       afterSubtitle: _queue == null || layout != ShellLayout.wide
           ? null
@@ -404,36 +408,53 @@ class _JudgePageState extends State<JudgePage> {
               ],
             ),
       trailing: [
-        TopBarButton(
-          keyName: 'judgeOrder',
-          label: _lifo
-              ? (minimal ? 'LIFO' : '顺序 LIFO')
-              : (minimal ? 'FIFO' : '顺序 FIFO'),
-          style: TopBarButtonStyle.soft,
-          onTap: _toggleOrder,
-        ),
-        gap,
-        TopBarButton(
-          keyName: 'choice-judgeMode-guide',
-          label: _guide
-              ? (minimal ? '引导 · 开' : '引导模式 · 开')
-              : (minimal ? '引导 · 关' : '引导模式 · 关'),
-          icon: LucideIcons.circleHelp,
-          style: _guide ? TopBarButtonStyle.soft : TopBarButtonStyle.outline,
-          onTap: () => setState(() {
-            _guide = !_guide;
-            _choice = null;
-            _picking = false;
-          }),
-        ),
-        gap,
+        if (!_guide) ...[
+          TopBarButton(
+            keyName: 'judgeOrder',
+            label: _lifo
+                ? (minimal ? 'LIFO' : '顺序 LIFO')
+                : (minimal ? 'FIFO' : '顺序 FIFO'),
+            style: TopBarButtonStyle.soft,
+            onTap: _toggleOrder,
+          ),
+          gap,
+          TopBarButton(
+            keyName: 'choice-judgeMode-guide',
+            label: minimal ? '引导 · 关' : '引导模式 · 关',
+            icon: LucideIcons.circleHelp,
+            style: TopBarButtonStyle.outline,
+            onTap: () => setState(() {
+              _guide = true;
+              _guideStep = GuideStep.qAction;
+              _choice = null;
+              _picking = false;
+            }),
+          ),
+          gap,
+        ],
         TopBarButton(
           keyName: 'judgeUndo',
           label: '撤回',
           icon: LucideIcons.undo2,
           onTap: _undo.isEmpty ? null : _undoLast,
         ),
-        if (_relief && layout != ShellLayout.minimal) ...[
+        if (_guide) ...[
+          gap,
+          TopBarButton(
+            keyName: 'judgeGuideExit',
+            label: minimal ? '退出' : '退出引导',
+            icon: LucideIcons.logOut,
+            onTap: () => setState(() => _guide = false),
+          ),
+          gap,
+          // 07 各页 1328,104/168「跳过」76x32：引导跳过放顶栏，语义同普通模式底部行。
+          TopBarButton(
+            keyName: 'judgeSkip',
+            label: '跳过',
+            onTap: _skip,
+          ),
+        ],
+        if (!_guide && _relief && layout != ShellLayout.minimal) ...[
           gap,
           TopBarButton(
             keyName: 'judgeRelief',
@@ -663,42 +684,37 @@ class _JudgePageState extends State<JudgePage> {
           ),
           Expanded(
             child: _guide
-                ? SingleChildScrollView(
-                    key: const Key('judge-guide'),
-                    padding: const EdgeInsets.fromLTRB(
-                      AppTokens.pagePaddingHorizontal,
-                      AppTokens.space4 + 4,
-                      AppTokens.pagePaddingHorizontal,
-                      AppTokens.space4,
-                    ),
-                    child: GuideFlow(
-                      // 按卡片 id 挂载：换卡 / 撤回时重建，步骤状态与倒计时重置。
-                      key: Key('guide-${item.id}'),
-                      projects: _projects,
-                      onClassify: (target) => _commit(target),
-                      onClassifyAndComplete: ({projectID}) =>
-                          _commitAndComplete(projectID: projectID),
-                    ),
+                ? GuideFlow(
+                    // 按卡片 id 挂载：换卡 / 撤回时重建，步骤状态与倒计时重置。
+                    key: Key('guide-${item.id}'),
+                    projects: _projects,
+                    onClassify: (target) => _commit(target),
+                    onClassifyAndComplete: ({projectID}) =>
+                        _commitAndComplete(projectID: projectID),
+                    onStageChanged: (step) {
+                      if (_guideStep != step) setState(() => _guideStep = step);
+                    },
                   )
                 : _choices(),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              AppTokens.pagePaddingHorizontal,
-              AppTokens.space3,
-              AppTokens.pagePaddingHorizontal,
-              0,
-            ),
-            child: Row(
-              children: [
-                TopBarButton(
-                  keyName: 'judgeSkip',
-                  label: '跳过',
-                  height: 40,
-                  onTap: _skip,
-                ),
-                const Spacer(),
-                if (!_guide)
+          // 普通模式底部 跳过 / 确认过卡；引导模式跳过在顶栏，卡底行由 GuideFlow 自带。
+          if (!_guide)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppTokens.pagePaddingHorizontal,
+                AppTokens.space3,
+                AppTokens.pagePaddingHorizontal,
+                0,
+              ),
+              child: Row(
+                children: [
+                  TopBarButton(
+                    keyName: 'judgeSkip',
+                    label: '跳过',
+                    height: 40,
+                    onTap: _skip,
+                  ),
+                  const Spacer(),
                   TopBarButton(
                     keyName: 'judgeConfirm',
                     label: '确认过卡',
@@ -706,9 +722,9 @@ class _JudgePageState extends State<JudgePage> {
                     height: 44,
                     onTap: _confirm,
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
         ],
       ),
     );
