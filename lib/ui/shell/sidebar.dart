@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -61,17 +62,19 @@ class Sidebar extends StatelessWidget {
             children: [
               Expanded(
                 child: ListView(
+                  // 折叠态内缩 10（01-行动-p01：块 44 在 rail 内 x 10..54），
+                  // 展开 12（elements.tsv 基础页块 40 内缩 12）。
                   padding: EdgeInsets.fromLTRB(
-                    AppTokens.sidebarInset,
+                    wide ? AppTokens.sidebarInset : 10,
                     AppTokens.pagePaddingTop,
-                    AppTokens.sidebarInset,
+                    wide ? AppTokens.sidebarInset : 10,
                     AppTokens.space2,
                   ),
                   children: [
                     for (final (i, dest) in _destinations.indexed)
                       Padding(
-                        padding: const EdgeInsets.only(
-                          bottom: AppTokens.space1,
+                        padding: EdgeInsets.only(
+                          bottom: wide ? AppTokens.space1 : 10,
                         ),
                         child: _SidebarItem(
                           key: Key('nav-item-$i'),
@@ -83,14 +86,17 @@ class Sidebar extends StatelessWidget {
                             AppRoute.actions => _CountText(
                               stream: db.watchActions(),
                               accent: highlight == dest.route,
+                              pill: !wide,
                             ),
                             AppRoute.projects => _CountText(
                               stream: db.watchProjects(),
                               accent: highlight == dest.route,
+                              pill: !wide,
                             ),
                             AppRoute.collect => _CountText(
                               stream: db.watchInbox(),
                               accent: highlight == dest.route,
+                              pill: !wide,
                             ),
                             _ => null,
                           },
@@ -205,6 +211,10 @@ class Sidebar extends StatelessWidget {
                     const SizedBox(height: AppTokens.space2),
                     Row(
                       key: const Key('sync-status'),
+                      // 折叠态点居中到 x=32（页稿画在 x=24，看是画图偏移，居中更合理）。
+                      mainAxisAlignment: wide
+                          ? MainAxisAlignment.start
+                          : MainAxisAlignment.center,
                       children: [
                         if (wide) ...[
                           Container(
@@ -218,15 +228,14 @@ class Sidebar extends StatelessWidget {
                           const SizedBox(width: 10),
                           Text('仅本地', style: _captionStyle(theme, colors)),
                         ] else
-                          Center(
-                            child: Container(
-                              width: 8,
-                              height: 8,
-                              margin: const EdgeInsets.only(top: 8),
-                              decoration: const BoxDecoration(
-                                color: AppColorsLight.success,
-                                shape: BoxShape.circle,
-                              ),
+                          Container(
+                            key: const Key('sync-dot'),
+                            width: 8,
+                            height: 8,
+                            margin: const EdgeInsets.only(top: 8),
+                            decoration: const BoxDecoration(
+                              color: AppColorsLight.success,
+                              shape: BoxShape.circle,
                             ),
                           ),
                       ],
@@ -234,19 +243,23 @@ class Sidebar extends StatelessWidget {
                     const SizedBox(height: AppTokens.space2),
                     Align(
                       alignment: wide ? Alignment.centerLeft : Alignment.center,
-                      child: ShadIconButton.ghost(
-                        key: const Key('sidebar-collapse'),
-                        width: 32,
-                        height: 32,
-                        padding: EdgeInsets.zero,
-                        icon: Icon(
-                          collapsed
-                              ? LucideIcons.panelLeftOpen
-                              : LucideIcons.panelLeftClose,
-                          size: 16,
-                          color: colors.mutedForeground,
+                      child: Tooltip(
+                        message: collapsed ? '展开边栏' : '折叠边栏',
+                        waitDuration: const Duration(milliseconds: 300),
+                        child: ShadIconButton.ghost(
+                          key: const Key('sidebar-collapse'),
+                          width: 32,
+                          height: 32,
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            collapsed
+                                ? LucideIcons.panelLeftOpen
+                                : LucideIcons.panelLeftClose,
+                            size: 16,
+                            color: colors.mutedForeground,
+                          ),
+                          onPressed: onToggleCollapsed,
                         ),
-                        onPressed: onToggleCollapsed,
                       ),
                     ),
                   ],
@@ -344,17 +357,24 @@ class _SidebarItem extends StatelessWidget {
     final fg = selected ? colors.primary : colors.foreground;
     final iconColor = selected ? colors.primary : colors.mutedForeground;
     if (collapsed) {
+      // 01-行动-p01：块 44x44、圆角 12；计数药丸贴块右上并外扩 4（rail 内 x 36..58）。
       return SizedBox(
-        height: 40,
-        child: _HoverTile(
-          selected: selected,
-          onTap: onTap,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              Icon(icon, size: 20, color: iconColor),
-              if (count != null) Positioned(top: 2, right: 2, child: count!),
-            ],
+        height: 44,
+        child: Tooltip(
+          message: label,
+          waitDuration: const Duration(milliseconds: 300),
+          child: _HoverTile(
+            selected: selected,
+            radius: 12,
+            onTap: onTap,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: [
+                Icon(icon, size: 20, color: iconColor),
+                if (count != null) Positioned(top: 2, right: -4, child: count!),
+              ],
+            ),
           ),
         ),
       );
@@ -460,18 +480,20 @@ class _TagItem extends StatelessWidget {
   }
 }
 
-/// 侧栏可点击行：选中底 accentSoft，悬停底 surfaceHigh，圆角 4。
+/// 侧栏可点击行：选中底 accentSoft，悬停底 surfaceHigh，圆角 4（折叠态 12）。
 /// 不用 InkWell：壳层树里没有 Material 祖先。
 class _HoverTile extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
+  final double? radius;
 
   const _HoverTile({
     super.key,
     required this.selected,
     required this.onTap,
     required this.child,
+    this.radius,
   });
 
   @override
@@ -499,8 +521,8 @@ class _HoverTileState extends State<_HoverTile> {
         child: Container(
           decoration: BoxDecoration(
             color: bg,
-            borderRadius: const BorderRadius.all(
-              Radius.circular(AppTokens.radiusControl),
+            borderRadius: BorderRadius.all(
+              Radius.circular(widget.radius ?? AppTokens.radiusControl),
             ),
           ),
           child: widget.child,
@@ -537,11 +559,13 @@ class _TagCount extends StatelessWidget {
   }
 }
 
-/// 一级导航计数（行动 / 项目 / 收件箱）：textFaint，选中项 accent。
+/// 一级导航计数（行动 / 项目 / 收件箱）：展开 = 12 号 textFaint（选中 accent）；
+/// 折叠 = 22x16 药丸（选中蓝底白字，否则 surfaceHigh 底 + border 描边 + muted 字）。
 class _CountText extends StatelessWidget {
   final Stream<List<TaskItem>> stream;
   final bool accent;
-  const _CountText({required this.stream, required this.accent});
+  final bool pill;
+  const _CountText({required this.stream, required this.accent, this.pill = false});
 
   @override
   Widget build(BuildContext context) {
@@ -551,10 +575,31 @@ class _CountText extends StatelessWidget {
       stream: stream,
       builder: (context, snapshot) {
         final count = snapshot.data?.length;
-        return Text(
-          count == null ? '' : '$count',
-          style: theme.textTheme.custom['caption']!.copyWith(
-            color: accent ? colors.primary : colors.custom['textFaint'],
+        if (count == null) return const SizedBox.shrink();
+        if (!pill) {
+          return Text(
+            '$count',
+            style: theme.textTheme.custom['caption']!.copyWith(
+              color: accent ? colors.primary : colors.custom['textFaint'],
+            ),
+          );
+        }
+        return Container(
+          key: const Key('nav-count-pill'),
+          width: 22,
+          height: 16,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: accent ? colors.primary : colors.custom['surfaceHigh'],
+            border: accent ? null : Border.all(color: colors.border),
+            borderRadius: const BorderRadius.all(Radius.circular(8)),
+          ),
+          child: Text(
+            '$count',
+            maxLines: 1,
+            style: theme.textTheme.custom['caption']!.copyWith(
+              color: accent ? colors.background : colors.mutedForeground,
+            ),
           ),
         );
       },

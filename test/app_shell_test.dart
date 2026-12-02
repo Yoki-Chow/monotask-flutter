@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -151,6 +152,68 @@ void main() {
       AppTokens.sidebarWidth,
     );
     expect(find.text('项目'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('侧栏折叠态：块 44x44 内缩 10，节距 54，计数药丸 22x16（A1-A3）', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('sidebar-collapse')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    final rail = tester.getRect(find.byKey(const Key('nav-rail')));
+    final first = tester.getRect(find.byKey(const Key('nav-item-0')));
+    final second = tester.getRect(find.byKey(const Key('nav-item-1')));
+    expect(first.left - rail.left, 10, reason: 'A1 折叠态内缩 10');
+    expect(first.width, 44, reason: 'A1 选中块 44 宽');
+    expect(first.height, 44, reason: 'A1 选中块 44 高');
+    expect(second.top - first.top, 54, reason: 'A3 节距 54 = 块 44 + 间 10');
+
+    // 计数药丸（收集项 nav-item-2 的计数）：22x16，块右缘外扩 4（rail 内 x 36..58）。
+    final pill = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('nav-item-2')),
+        matching: find.byKey(const Key('nav-count-pill')),
+      ),
+    );
+    expect(pill.width, 22, reason: 'A2 药丸 22 宽');
+    expect(pill.height, 16, reason: 'A2 药丸 16 高');
+    expect(pill.left - rail.left, 36, reason: 'A2 药丸 rail 内 x 36..58');
+    expect(pill.right - rail.left, 58);
+    await finish(tester);
+  });
+
+  testWidgets('侧栏折叠态：同步状态点居中 x=32（A5）', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('sidebar-collapse')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    final rail = tester.getRect(find.byKey(const Key('nav-rail')));
+    final dot = tester.getRect(find.byKey(const Key('sync-dot')));
+    final dotCenter = (dot.left + dot.right) / 2 - rail.left;
+    expect(dotCenter, closeTo(32, 0.5), reason: 'A5 折叠态点居中到 x=32');
+    await finish(tester);
+  });
+
+  testWidgets('侧栏折叠态：悬停图标显示 tooltip（A4）', (tester) async {
+    await pumpApp(tester);
+    await tester.tap(find.byKey(const Key('sidebar-collapse')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    // 折叠态不渲染标签文本；悬停 400ms（等待 300ms 延迟 + 渲染帧）后 tooltip 出现。
+    final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await gesture.addPointer(
+      location: tester.getCenter(find.byKey(const Key('nav-item-3'))),
+    );
+    addTearDown(gesture.removePointer);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('沉淀'),
+      ),
+      findsOneWidget,
+      reason: 'A4 折叠图标悬停出 tooltip（文本与展开态标签相同）',
+    );
     await finish(tester);
   });
 
