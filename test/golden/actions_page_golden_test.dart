@@ -7,6 +7,7 @@ import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/ui/actions/actions_page.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
+import '../ui_test_support.dart' show pinItemOrder;
 import 'golden_support.dart';
 
 /// 行动页浅色 golden，对照 design/pages/01-行动 基础页（内容区 1196x860：
@@ -74,6 +75,15 @@ void main() {
     );
     await action('研究 drift 迁移方案', tagIDs: [work.id]);
     await action('买雪松香薰替换芯', tagIDs: [home.id]);
+    // 两条「以后」行动连续创建可能落在同一毫秒，updatedAt 平局时行序不稳定；回写固定顺序。
+    await pinItemOrder(db, [
+      '研究 drift 迁移方案',
+      '买雪松香薰替换芯',
+      '把风管底图核对结果发到群里',
+      '整理季度支出发票',
+      '回复李工的管道标高确认邮件',
+      '预约牙医复诊',
+    ]);
 
     final w1 = await db.createItem(kind: Kind.waiting, title: '等物业回复停车位申请');
     await (db.update(db.taskItems)..where((t) => t.id.equals(w1.id))).write(

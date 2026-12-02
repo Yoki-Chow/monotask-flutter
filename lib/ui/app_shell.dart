@@ -8,7 +8,9 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../db/app_database.dart';
 import 'actions/actions_page.dart';
 import 'boxes/boxes_page.dart';
+import 'collect/capture_draft.dart';
 import 'collect/collect_page.dart';
+import 'collect/judge_page.dart';
 import 'projects/projects_page.dart';
 import 'settings/settings_page.dart';
 import 'shell/app_router.dart';
@@ -23,7 +25,8 @@ import 'tokens.dart';
 /// 顶部 40px 标题栏（logo + 窗口三键）｜ 左侧栏 244 / 折叠 64 ｜ 内容区 ｜ 右侧按需详情面板 240。
 /// 导航走 [AppRouter]：侧栏入口 enter，流程页 push（判断 / 引导 / 回收站 / 回顾 / 归档 / 搜索）。
 /// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级（页面可经 [PageHotkeys] 接管）、
-/// Ctrl+F 全局搜索、Ctrl+A 交给当前页面（行动页：全选 / 进入多选）。
+/// Ctrl+F 全局搜索、Ctrl+A 交给当前页面（行动页：全选 / 进入多选）、
+/// Ctrl+Alt+Space 交给当前页面（收集页：展开收集面板并聚焦标题）。
 /// 断点（14-响应式）：≤1200 侧栏自动折叠且详情面板收起；≤900 头部精简。
 class AppShell extends StatefulWidget {
   final AppDatabase db;
@@ -56,6 +59,9 @@ class _AppShellState extends State<AppShell> {
   final _router = AppRouter();
   final _hotkeys = PageHotkeys();
   late SavedViewsStore _savedViews;
+
+  /// 收集面板草稿：收集页进判断页再回来会重建，草稿挂在壳层上。
+  final _captureDraft = CaptureDraft();
 
   /// 用户手动折叠 / 展开的结果；null = 跟随断点自动值。断点切换时重置。
   bool? _userCollapsed;
@@ -127,6 +133,12 @@ class _AppShellState extends State<AppShell> {
             _router.push(AppRoute.search),
         const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
             _hotkeys.onSelectAll?.call(),
+        const SingleActivator(
+          LogicalKeyboardKey.space,
+          control: true,
+          alt: true,
+        ): () =>
+            _hotkeys.onQuickCapture?.call(),
       },
       child: Focus(
         autofocus: true,
@@ -228,7 +240,21 @@ class _AppShellState extends State<AppShell> {
       ),
       AppRoute.collect => _route(
         route,
-        CollectPage(db: widget.db, onOpenDetail: _openDetail),
+        CollectPage(
+          db: widget.db,
+          onOpenDetail: _openDetail,
+          draft: _captureDraft,
+          onStartJudge: () => _router.push(AppRoute.judge),
+          onOpenLogs: widget.openDataDir,
+        ),
+      ),
+      AppRoute.judge => _route(
+        route,
+        JudgePage(
+          db: widget.db,
+          onExit: _router.back,
+          onOpenLogs: widget.openDataDir,
+        ),
       ),
       AppRoute.boxes => _route(
         route,
@@ -243,7 +269,7 @@ class _AppShellState extends State<AppShell> {
           runExport: widget.runExport,
         ),
       ),
-      // 流程页在 PR5（判断）/ PR6（引导）/ PR8（回收站）/ PR9（回顾、归档）/ PR10（搜索）填充。
+      // 流程页在 PR6（引导）/ PR8（回收站）/ PR9（回顾、归档）/ PR10（搜索）填充。
       _ => _route(route, _RouteStub(route: route)),
     };
   }
@@ -258,7 +284,6 @@ class _RouteStub extends StatelessWidget {
   const _RouteStub({required this.route});
 
   static const _titles = {
-    AppRoute.judge: '判断',
     AppRoute.judgeGuide: '判断引导',
     AppRoute.trash: '回收站',
     AppRoute.review: '回顾',

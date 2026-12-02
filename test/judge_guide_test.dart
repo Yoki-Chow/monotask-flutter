@@ -70,7 +70,7 @@ void main() {
   /// 进入判断并切到引导模式（settle 让项目 StreamBuilder 拿到数据）。
   Future<void> enterGuide(WidgetTester tester) async {
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
     await tester.tap(find.byKey(const Key('choice-judgeMode-guide')));
     await settle(tester);
   }
@@ -80,7 +80,7 @@ void main() {
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
     expect(find.byKey(const Key('judgeToAction')), findsOneWidget,
         reason: '进入判断默认普通模式');
@@ -95,7 +95,7 @@ void main() {
     await tester.tap(find.byKey(const Key('judgeExit')));
     await settle(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
     expect(find.byKey(const Key('judgeToAction')), findsOneWidget,
         reason: '退出再进仍默认普通模式，选择不跨会话保留');
     await closeDb(tester);
@@ -163,11 +163,13 @@ void main() {
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
     await tester.tap(find.byKey(const Key('judgePickProject')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('judgeNewProject')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     final created = (await db.searchItems('新项目A')).single;
@@ -204,24 +206,27 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判据12：判断中改标题再新建项目，项目名=改后标题', (tester) async {
+  testWidgets('判据12：判断中内联改标题（提交即写库）再新建项目，项目名=改后标题', (tester) async {
     await db.captureInboxItem(title: '旧标题');
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
-    await tester.tap(find.byKey(const Key('judgeEdit')));
-    await tester.pump();
+    // 卡片标题是内联输入框（03-判断 340,188 光标）：回车提交即写库
     await tester.enterText(find.byKey(const Key('judgeTitleField')), '改名后项目');
-    await tester.tap(find.byKey(const Key('judgeEditSave')));
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
     await settle(tester);
     expect(find.text('改名后项目'), findsOneWidget, reason: '卡面显示改后标题');
     expect(find.text('旧标题'), findsNothing);
+    expect((await db.searchItems('改名后项目')).single.title, '改名后项目');
 
     await tester.tap(find.byKey(const Key('judgePickProject')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('judgeNewProject')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     final created = (await db.searchItems('改名后项目')).single;

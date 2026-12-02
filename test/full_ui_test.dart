@@ -49,7 +49,7 @@ void main() {
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
     expect(find.byKey(const Key('judgeCard')), findsOneWidget);
     expect(find.text('去回收站'), findsOneWidget);
@@ -60,6 +60,8 @@ void main() {
 
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
+    await tester.pump();
     expect(find.text('去行动'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('judgeUndo')));
@@ -68,12 +70,19 @@ void main() {
 
     await tester.tap(find.byKey(const Key('judgeToWaiting')));
     await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
+    await tester.pump();
     expect(find.text('去行动'), findsOneWidget);
     await tester.tap(find.byKey(const Key('judgeToTrash')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     expect(find.byKey(const Key('judgeCard')), findsNothing);
-    expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类');
+    expect(find.text('判断完成'), findsOneWidget, reason: '队列耗尽停在完成页');
+    await tester.tap(find.byKey(const Key('judgeBackToCollect')));
+    await settle(tester);
+    expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类，仍在收件箱');
 
     await go(tester, '行动');
     expect(
@@ -98,15 +107,20 @@ void main() {
 
     await go(tester, '收集');
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
     expect(find.byKey(const Key('judgeCard')), findsOneWidget);
     await tester.tap(find.byKey(const Key('judgeToAction')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
     expect(
       find.byKey(const Key('judgeCard')),
       findsNothing,
-      reason: '单张队列处理完自动退出',
+      reason: '单张队列处理完停在判断完成页（03-判断-收件箱已清空）',
     );
+    expect(find.text('判断完成'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('judgeBackToCollect')));
+    await settle(tester);
     await go(tester, '行动');
     expect(find.text('去回收站'), findsOneWidget, reason: '归类行动最终落在行动页');
     await closeDb(tester);
@@ -291,7 +305,7 @@ void main() {
     await pumpApp(tester);
     await go(tester, '收集');
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
     // 第一张（去行动的）：选择器模糊搜索「家」只命中 #在家中
     await tester.tap(find.byKey(const Key('judgeTagsToggle')));
@@ -326,6 +340,13 @@ void main() {
     );
 
     await tester.tap(find.byKey(const Key('judgeToAction')));
+    await tester.pump();
+    expect(
+      find.byKey(Key('judge-tag-${home.id}')),
+      findsOneWidget,
+      reason: '卡片显示已选标签 chip',
+    );
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     // 第二张（去等待的）：上一张的选择不带到本张；选了标签但归类等待 → 不落库
@@ -342,6 +363,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
     await tester.tap(find.byKey(const Key('judgeToWaiting')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     // 第三张（去跳过的）：选标签后跳过 → 不落库且推进
@@ -381,7 +404,7 @@ void main() {
 
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('openJudge')));
-    await tester.pump();
+    await settle(tester);
 
     // 选好标签确认后、归类前，标签在库侧被删除（模拟极小窗口内失效）
     await tester.tap(find.byKey(const Key('judgeTagsToggle')));
@@ -394,12 +417,14 @@ void main() {
     await tagSvc.deleteTag(fragile.id);
 
     await tester.tap(find.byKey(const Key('judgeToAction')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeConfirm')));
     await settle(tester);
 
     expect(
       find.byKey(const Key('judgeCard')),
       findsNothing,
-      reason: '标签挂载抛错不阻断过卡，单张队列正常退出',
+      reason: '标签挂载抛错不阻断过卡，单张队列停在完成页',
     );
     final item = (await db.searchItems('带失效标签的卡')).single;
     expect(item.kind, Kind.action, reason: '归类已成功落库');
@@ -618,7 +643,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('局部搜索：收集页与归档页复用同一搜索组件，行动页用 SearchBox（search.md 判据 5）', (
+  testWidgets('局部搜索：收集页与行动页复用同一 SearchBox，归档页仍用旧 SearchField（search.md 判据 5）', (
     tester,
   ) async {
     final ts = TransitionService(db);
@@ -631,22 +656,26 @@ void main() {
     await db.createItem(kind: Kind.action, title: '活着的牛奶事');
 
     await pumpApp(tester);
-    expect(find.byType(SearchField), findsOneWidget, reason: '收集页局部搜索用共享组件');
-    await go(tester, '行动');
     expect(
       find.byType(SearchBox),
       findsOneWidget,
-      reason: '行动页用 13-交互状态 的页内搜索框',
+      reason: '收集页用 13-交互状态 的页内搜索框',
     );
+    expect(find.byType(SearchField), findsNothing);
+    await go(tester, '行动');
+    expect(find.byType(SearchBox), findsOneWidget);
     expect(find.byType(SearchField), findsNothing);
     await tester.enterText(find.byKey(const Key('search-input-actions')), '牛奶');
     await settle(tester);
     expect(find.text('活着的牛奶事'), findsOneWidget);
     expect(find.text('归档牛奶盒'), findsOneWidget, reason: '行动页搜索含归档');
     await go(tester, '收集');
-    expect(find.byType(SearchBox), findsNothing, reason: '收集页未重构前仍用旧组件');
+    expect(find.byType(SearchBox), findsOneWidget, reason: '同一组件');
 
-    await tester.enterText(find.byKey(const Key('inboxSearch')), '牛奶');
+    await tester.enterText(
+      find.byKey(const Key('search-input-inboxSearch')),
+      '牛奶',
+    );
     await settle(tester);
     expect(find.text('买牛奶'), findsOneWidget);
     expect(find.text('遛狗'), findsNothing, reason: '收集页局部搜索过滤收件箱');

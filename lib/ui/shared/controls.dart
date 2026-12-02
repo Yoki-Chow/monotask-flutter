@@ -326,3 +326,83 @@ class AppProgressBar extends StatelessWidget {
     );
   }
 }
+
+enum TopBarButtonStyle { primary, outline, soft }
+
+/// 顶栏 / 卡片按钮（02-收集 1100,104「快速入口」216x32 白底 #DCDCE2 描边、
+/// 1330,104「开始判断」118x32 主色、1320,255「展开面板」112x30 accent 软底；
+/// 03-判断 966,104「顺序 LIFO」激活态软底 / 1082,104「引导模式」未激活描边）：
+/// 高 32（可改），文字 14/500，图标 15；主色按钮禁用时退为描边样式
+/// （02-收集-收件箱空「开始判断 0」白底描边、文字 foreground）。
+class TopBarButton extends StatelessWidget {
+  final String label;
+  final String keyName;
+  final IconData? icon;
+  final VoidCallback? onTap;
+  final TopBarButtonStyle style;
+  final double height;
+  final double iconSize;
+
+  const TopBarButton({
+    super.key,
+    required this.label,
+    required this.keyName,
+    this.icon,
+    this.onTap,
+    this.style = TopBarButtonStyle.outline,
+    this.height = AppTokens.topBarControlHeight,
+    this.iconSize = 15,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    final colors = theme.colorScheme;
+    final disabled = onTap == null;
+    final effective = disabled && style == TopBarButtonStyle.primary
+        ? TopBarButtonStyle.outline
+        : style;
+    final (bg, hoverBg, fg) = switch (effective) {
+      TopBarButtonStyle.primary => (
+        colors.primary,
+        colors.primary.withValues(alpha: 0.9),
+        colors.primaryForeground,
+      ),
+      TopBarButtonStyle.soft => (colors.accent, colors.accent, colors.primary),
+      TopBarButtonStyle.outline => (
+        colors.background,
+        colors.custom['surfaceHigh']!,
+        colors.foreground,
+      ),
+    };
+    final radius = const BorderRadius.all(
+      Radius.circular(AppTokens.radiusControl),
+    );
+    final stroke = effective == TopBarButtonStyle.primary
+        ? null
+        : colors.custom['borderStrong']!;
+    return ShadButton(
+      key: Key(keyName),
+      height: height,
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.space3),
+      backgroundColor: bg,
+      hoverBackgroundColor: hoverBg,
+      pressedBackgroundColor: hoverBg,
+      foregroundColor: fg,
+      hoverForegroundColor: fg,
+      decoration: ShadDecoration(
+        border: stroke == null
+            ? null
+            : ShadBorder.all(color: stroke, width: 1, radius: radius),
+        focusedBorder: ShadBorder.all(
+          color: colors.primary,
+          width: 1,
+          radius: radius,
+        ),
+      ),
+      leading: icon == null ? null : Icon(icon, size: iconSize),
+      onPressed: onTap,
+      child: Text(label, style: theme.textTheme.small),
+    );
+  }
+}

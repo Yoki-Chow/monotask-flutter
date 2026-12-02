@@ -17,9 +17,11 @@ ShellLayout shellLayoutForWidth(double width) => width <= 900
 /// 页面级快捷键登记：页面在挂载时登记自己接管的键，卸载时清空。
 /// Esc 默认 = 收起详情 / 退一级；页面登记 [onEscape] 返回 true 表示已处理，壳层不再退栈
 /// （行动页多选模式接管为「退出多选」）。Ctrl+A 默认无动作，行动页接管为全选 / 进入多选。
+/// Ctrl+Alt+Space 默认无动作，收集页接管为展开收集面板并聚焦标题（02-收集「快速入口」）。
 class PageHotkeys extends ChangeNotifier {
   bool Function()? onEscape;
   VoidCallback? onSelectAll;
+  VoidCallback? onQuickCapture;
 }
 
 /// 壳层对页面暴露的能力。页面通过 `ShellScope.of(context)` 取路由、档位、

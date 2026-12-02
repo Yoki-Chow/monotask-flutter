@@ -109,6 +109,17 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// 收件箱一次性快照（判断队列进入时冻结，判断中的新收集不插队）；与 watchInbox 同序。
+  Future<List<TaskItem>> inboxSnapshot() {
+    final q = select(taskItems)
+      ..where((t) => t.kind.equalsValue(Kind.inbox) & t.status.equalsValue(Status.inbox))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+        (t) => OrderingTerm(expression: t.id),
+      ]);
+    return q.get();
+  }
+
   // —— 盒子投影：盒子是 kind × status 的视图，不是独立容器（schema.md）——
 
   /// 活跃原子行动，按日程在前、无日程在后。
@@ -471,13 +482,15 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 全部条目的标签挂载，按条目分组（行动页列表行的 #chip 用，一次监听全列表）。
+  /// 按标签名排序：join 无 ORDER BY 时返回顺序不稳定，chip 顺序会随库实例变化（golden 比对因此失败过）。
   Stream<Map<String, List<Tag>>> watchTagsByItem() {
     final itemID = itemTags.itemID;
     final q = select(tags).join([
           innerJoin(itemTags, itemTags.tagID.equalsExp(tags.id), useColumns: false),
         ])
         ..addColumns([itemID])
-        ..where(tags.deleted.equals(false));
+        ..where(tags.deleted.equals(false))
+        ..orderBy([OrderingTerm(expression: tags.name)]);
     return q.watch().map((rows) {
       final byItem = <String, List<Tag>>{};
       for (final row in rows) {

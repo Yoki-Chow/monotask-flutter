@@ -12,12 +12,21 @@ class PageHeader extends StatelessWidget {
   final List<Widget> trailing;
   final VoidCallback? onBack;
 
+  /// 标题占位宽（03-判断 318,100 120x34：「判断」只占 56，但副标题从 446 起），
+  /// null = 按文字实际宽度排。
+  final double? titleWidth;
+
+  /// 紧随副标题的控件（03-判断 586,115 160x5 进度条），与标题垂直居中。
+  final Widget? afterSubtitle;
+
   const PageHeader({
     super.key,
     required this.title,
     this.subtitle,
     this.trailing = const [],
     this.onBack,
+    this.titleWidth,
+    this.afterSubtitle,
   });
 
   /// 标题行高：28 号字 × 34 行高，顶栏控件以它为垂直中心。
@@ -47,10 +56,13 @@ class PageHeader extends StatelessWidget {
             ),
             const SizedBox(width: AppTokens.space2),
           ],
-          Text(
-            title,
-            key: const Key('page-title'),
-            style: theme.textTheme.h1.copyWith(color: colors.foreground),
+          SizedBox(
+            width: titleWidth,
+            child: Text(
+              title,
+              key: const Key('page-title'),
+              style: theme.textTheme.h1.copyWith(color: colors.foreground),
+            ),
           ),
           if (subtitle != null) ...[
             const SizedBox(width: AppTokens.space3),
@@ -61,6 +73,7 @@ class PageHeader extends StatelessWidget {
               ),
             ),
           ],
+          ?afterSubtitle,
           const Spacer(),
           ...trailing,
         ],
