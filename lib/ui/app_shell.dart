@@ -8,6 +8,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../db/app_database.dart';
 import 'actions/actions_page.dart';
 import 'boxes/boxes_page.dart';
+import 'boxes/trash_page.dart';
 import 'collect/capture_draft.dart';
 import 'collect/collect_page.dart';
 import 'collect/judge_page.dart';
@@ -264,6 +265,10 @@ class _AppShellState extends State<AppShell> {
         route,
         BoxesPage(db: widget.db, onOpenDetail: _openDetail),
       ),
+      AppRoute.trash => _route(
+        route,
+        TrashPage(db: widget.db, onExit: _router.back),
+      ),
       AppRoute.settings => _route(
         route,
         SettingsPage(
@@ -273,7 +278,7 @@ class _AppShellState extends State<AppShell> {
           runExport: widget.runExport,
         ),
       ),
-      // 流程页在 PR6（引导）/ PR8（回收站）/ PR9（回顾、归档）/ PR10（搜索）填充。
+      // 流程页在 PR9（回顾、归档）/ PR10（搜索）填充；judgeGuide 随引导模式并入 judge。
       _ => _route(route, _RouteStub(route: route)),
     };
   }
@@ -289,7 +294,6 @@ class _RouteStub extends StatelessWidget {
 
   static const _titles = {
     AppRoute.judgeGuide: '判断引导',
-    AppRoute.trash: '回收站',
     AppRoute.review: '回顾',
     AppRoute.archive: '归档',
     AppRoute.search: '搜索',

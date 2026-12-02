@@ -174,8 +174,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(inList('somedayList'), findsNothing, reason: '详情删除进垃圾箱');
 
-    await tester.tap(find.byKey(const Key('backToBoxes')));
-    await tester.pump();
     await tester.tap(find.byKey(const Key('boxTrash')));
     await settle(tester);
     expect(inList('trashList'), findsOneWidget);

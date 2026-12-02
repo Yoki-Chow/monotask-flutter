@@ -138,18 +138,14 @@ void main() {
     final someday = (await db.taskItemById(somedayCard.id))!;
     expect(someday.kind, Kind.someday);
 
-    // 沉淀页三分支 UI 副证（进盒子后经 backToBoxes 返回再进下一个）
+    // 沉淀页三分支 UI 副证（分区卡常驻可见，直接切换盒子）
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxTrash')));
     await settle(tester);
     expect(find.text('去垃圾'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('backToBoxes')));
-    await settle(tester);
     await tester.tap(find.byKey(const Key('boxReference')));
     await settle(tester);
     expect(find.text('去参考'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('backToBoxes')));
-    await settle(tester);
     await tester.tap(find.byKey(const Key('boxSomeday')));
     await settle(tester);
     expect(find.text('去将来'), findsOneWidget);
