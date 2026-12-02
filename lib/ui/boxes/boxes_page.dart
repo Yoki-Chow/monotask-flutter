@@ -2,6 +2,7 @@
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/defaults.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
@@ -39,7 +40,9 @@ class _BoxesPageState extends State<BoxesPage> {
   bool _showStats = false; // 判据 7：统计入口点击有响应（占位）
 
   /// 清理周期（settings.md trash-cleanup-cycle）：回收站行「N 天后清除」chip。
-  int? _trashCycleDays;
+  /// meta 未写时用默认 30 天兜底（audit B1：默认设置下 chip 也要显示）；
+  /// meta 显式写 0（永不）时置 null，chip 不渲染。
+  int? _trashCycleDays = defaultTrashCycleDays;
 
   static const _viewMetaKey = 'boxesView';
 
@@ -54,9 +57,9 @@ class _BoxesPageState extends State<BoxesPage> {
     });
     widget.db.metaGet('trashCycleDays').then((v) {
       final parsed = int.tryParse(v ?? '');
-      if (mounted && parsed != null && parsed > 0) {
-        setState(() => _trashCycleDays = parsed);
-      }
+      if (!mounted) return;
+      if (parsed == null) return; // 未写 meta：保持默认周期兜底
+      setState(() => _trashCycleDays = parsed > 0 ? parsed : null);
     });
   }
 
