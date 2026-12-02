@@ -349,6 +349,7 @@ class _SidebarItem extends StatelessWidget {
         child: _HoverTile(
           selected: selected,
           onTap: onTap,
+          semanticsLabel: label,
           child: Stack(
             alignment: Alignment.center,
             children: [
@@ -366,6 +367,7 @@ class _SidebarItem extends StatelessWidget {
       child: _HoverTile(
         selected: selected,
         onTap: onTap,
+        semanticsLabel: label,
         child: Padding(
           padding: EdgeInsets.only(
             left: sub ? 12 : AppTokens.space3,
@@ -429,6 +431,7 @@ class _TagItem extends StatelessWidget {
         key: Key('sidebar-tag-${tag.id}'),
         selected: selected,
         onTap: onTap,
+        semanticsLabel: label,
         child: Padding(
           padding: EdgeInsets.only(
             left: child ? 34 : 12,
@@ -461,17 +464,20 @@ class _TagItem extends StatelessWidget {
 }
 
 /// 侧栏可点击行：选中底 accentSoft，悬停底 surfaceHigh，圆角 4。
+/// 语义为 button + selected + 名称（audit C2：UIA 树里原是裸 text 节点）。
 /// 不用 InkWell：壳层树里没有 Material 祖先。
 class _HoverTile extends StatefulWidget {
   final bool selected;
   final VoidCallback onTap;
   final Widget child;
+  final String? semanticsLabel;
 
   const _HoverTile({
     super.key,
     required this.selected,
     required this.onTap,
     required this.child,
+    this.semanticsLabel,
   });
 
   @override
@@ -489,21 +495,26 @@ class _HoverTileState extends State<_HoverTile> {
         : (_hovered
               ? colors.custom['surfaceHigh']
               : colors.background.withValues(alpha: 0));
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: widget.onTap,
-        child: Container(
-          decoration: BoxDecoration(
-            color: bg,
-            borderRadius: const BorderRadius.all(
-              Radius.circular(AppTokens.radiusControl),
+    return Semantics(
+      button: true,
+      selected: widget.selected,
+      label: widget.semanticsLabel,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: widget.onTap,
+          child: Container(
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: const BorderRadius.all(
+                Radius.circular(AppTokens.radiusControl),
+              ),
             ),
+            child: widget.child,
           ),
-          child: widget.child,
         ),
       ),
     );

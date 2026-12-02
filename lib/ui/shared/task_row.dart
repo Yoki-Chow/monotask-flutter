@@ -75,32 +75,35 @@ class _TaskRowState extends State<TaskRow> {
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: Container(
-              key: Key('task-row-${widget.keyName ?? widget.title}'),
-              // 无说明行 54、带说明 62（13-交互状态：任务行高 54–58）。
-              constraints: const BoxConstraints(minHeight: 54),
-              color: bg,
-              padding: const EdgeInsets.symmetric(
-                horizontal: TaskRow.horizontalPadding,
-                vertical: AppTokens.space3,
-              ),
-              child: Row(
-                children: [
-                  if (widget.showLeading) ...[
-                    _Leading(
-                      selectionMode: widget.selectionMode,
-                      checked: widget.selectionMode
-                          ? widget.checked
-                          : widget.completed,
-                      onTap: widget.selectionMode
-                          ? () => widget.onChecked?.call(!widget.checked)
-                          : widget.onComplete,
-                    ),
-                    const SizedBox(width: 14),
-                  ],
+          child: Semantics(
+            button: true,
+            label: widget.title,
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onTap,
+              child: Container(
+                key: Key('task-row-${widget.keyName ?? widget.title}'),
+                // 无说明行 54、带说明 62（13-交互状态：任务行高 54–58）。
+                constraints: const BoxConstraints(minHeight: 54),
+                color: bg,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: TaskRow.horizontalPadding,
+                  vertical: AppTokens.space3,
+                ),
+                child: Row(
+                  children: [
+                    if (widget.showLeading) ...[
+                      _Leading(
+                        selectionMode: widget.selectionMode,
+                        checked: widget.selectionMode
+                            ? widget.checked
+                            : widget.completed,
+                        onTap: widget.selectionMode
+                            ? () => widget.onChecked?.call(!widget.checked)
+                            : widget.onComplete,
+                      ),
+                      const SizedBox(width: 14),
+                    ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -141,6 +144,7 @@ class _TaskRowState extends State<TaskRow> {
               ),
             ),
           ),
+        ),
         ),
         // 行分隔线：从完成圈起点（16）到距右缘 14（334→1430）。
         Padding(
@@ -185,7 +189,10 @@ class _LeadingState extends State<_Leading> {
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       cursor: SystemMouseCursors.click,
-      child: GestureDetector(
+      child: Semantics(
+        toggled: widget.checked,
+        label: '完成',
+        child: GestureDetector(
         // 完成圈的稳定 key（多选方框不挂，避免与行点击混淆）。
         key: widget.selectionMode ? null : const Key('completeDot'),
         behavior: HitTestBehavior.opaque,
@@ -221,6 +228,7 @@ class _LeadingState extends State<_Leading> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
