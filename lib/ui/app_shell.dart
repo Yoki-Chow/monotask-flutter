@@ -236,7 +236,11 @@ class _AppShellState extends State<AppShell> {
       ),
       AppRoute.projects => _route(
         route,
-        ProjectsPage(db: widget.db, onOpenDetail: _openDetail),
+        ProjectsPage(
+          db: widget.db,
+          onOpenDetail: _openDetail,
+          onOpenLogs: widget.openDataDir,
+        ),
       ),
       AppRoute.collect => _route(
         route,

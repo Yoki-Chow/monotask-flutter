@@ -1,0 +1,272 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/db/app_database.dart';
+import 'package:monotask/domain/enums.dart';
+import 'package:monotask/domain/tag_service.dart';
+import 'package:monotask/domain/transition.dart';
+import 'package:monotask/main.dart';
+
+/// 项目页取证（04-项目 / projects.md 判据 1 / 5）：列表展示、标签筛选、
+/// 页内搜索无结果、无项目空态、子行动完成圈、选中项目开右栏详情与归档。
+/// 纪律同 full_ui_test：tap 后 pump(100ms)，浮层 pump 300ms。
+void main() {
+  late AppDatabase db;
+  late ValueNotifier<ThemeMode> themeMode;
+
+  setUp(() {
+    db = AppDatabase.memory();
+    themeMode = ValueNotifier(ThemeMode.light);
+  });
+
+  tearDown(() async {
+    db.close().catchError((_) {}).ignore();
+  });
+
+  Future<void> closeDb(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
+    try {
+      await db.close();
+    } catch (_) {}
+  }
+
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+  }
+
+  Future<void> pumpApp(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
+    await settle(tester);
+  }
+
+  Future<void> go(WidgetTester tester, String label) async {
+    final idx = switch (label) {
+      '行动' => 0,
+      '项目' => 1,
+      '收集' => 2,
+      '沉淀' => 3,
+      _ => 4,
+    };
+    await tester.tap(find.byKey(Key('nav-item-$idx')));
+    await settle(tester);
+  }
+
+  Future<TaskItem> seedProject(
+    String title, {
+    String? note,
+    int? scheduledAt,
+    required int updatedAt,
+  }) async {
+    final p = await db.createItem(
+      kind: Kind.project,
+      title: title,
+      note: note,
+      scheduledAt: scheduledAt,
+    );
+    await (db.update(db.taskItems)..where((t) => t.id.equals(p.id))).write(
+      TaskItemsCompanion(updatedAt: Value(updatedAt)),
+    );
+    return p;
+  }
+
+  Future<void> seedChild(
+    String projectId,
+    String title, {
+    bool done = false,
+    int? scheduledAt,
+    required int updatedAt,
+  }) async {
+    final c = await db.createItem(
+      kind: Kind.action,
+      title: title,
+      parentID: projectId,
+      scheduledAt: scheduledAt,
+    );
+    if (done) {
+      await TransitionService(db).complete(c.id);
+    }
+    await (db.update(db.taskItems)..where((t) => t.id.equals(c.id))).write(
+      TaskItemsCompanion(updatedAt: Value(updatedAt)),
+    );
+  }
+
+  int at(int dayOffset, int h, int m) {
+    final now = DateTime.now();
+    final day = DateTime(now.year, now.month, now.day + dayOffset, h, m);
+    return day.millisecondsSinceEpoch;
+  }
+
+  /// 今天 20:00（04 p00「今天 20:00」chip）。
+  int todayEvening() => at(0, 20, 0);
+
+  /// 固定远期日期（2027-03-01 09:00）：scheduleLabel 渲染为「2027年3月1日」，
+  /// 不随运行日漂移（golden / 测试两用）。
+  int farDate() => DateTime(2027, 3, 1, 9).millisecondsSinceEpoch;
+
+  testWidgets('判据1：项目列表展示全部活跃项目，行内进度与预计 / 标签元信息', (tester) async {
+    final p1 = await seedProject(
+      '装修书房',
+      scheduledAt: farDate(),
+      updatedAt: at(0, 10, 0),
+    );
+    await seedProject('季度税务申报', updatedAt: at(-1, 10, 0));
+    final tag = await TagService(db).createTag(name: '在家中');
+    await TagService(db).attachTags(p1.id, [tag.id]);
+    for (var i = 0; i < 5; i++) {
+      await seedChild(
+        p1.id,
+        '已完成子行动 $i',
+        done: true,
+        updatedAt: at(0, 9, i),
+      );
+    }
+    await seedChild(
+      p1.id,
+      '采购显示器支架',
+      scheduledAt: todayEvening(),
+      updatedAt: at(0, 8, 30),
+    );
+
+    await pumpApp(tester);
+    await go(tester, '项目');
+    await tester.pumpAndSettle();
+
+    expect(find.text('装修书房'), findsWidgets, reason: '列表行 + 详情卡标题');
+    expect(find.text('季度税务申报'), findsOneWidget);
+    expect(find.text('5/6'), findsOneWidget, reason: '行内 N/M 计数');
+    expect(
+      find.textContaining('预计 ${_shortDate(farDate())}'),
+      findsWidgets,
+      reason: '行元信息与详情卡头部都带预计日期',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('projectList')),
+        matching: find.textContaining('#在家中'),
+      ),
+      findsOneWidget,
+      reason: '行元信息带首个标签',
+    );
+    await closeDb(tester);
+  });
+
+  testWidgets('搜索项目无结果给空态，关键词命中恢复列表（04-搜索无结果）', (tester) async {
+    await seedProject('装修书房', updatedAt: at(0, 10, 0));
+    await pumpApp(tester);
+    await go(tester, '项目');
+
+    await tester.enterText(
+      find.byKey(const Key('search-input-projectSearch')),
+      '装修',
+    );
+    await settle(tester);
+    expect(find.text('装修书房'), findsWidgets);
+
+    await tester.enterText(
+      find.byKey(const Key('search-input-projectSearch')),
+      'NAS',
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('state-search-empty')), findsOneWidget);
+    expect(find.text('没有匹配的项目'), findsOneWidget);
+    expect(find.text('换个关键词试试'), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('无项目给空态与新建引导（04-无项目）', (tester) async {
+    await pumpApp(tester);
+    await go(tester, '项目');
+
+    expect(find.byKey(const Key('state-empty')), findsOneWidget);
+    expect(find.text('还没有项目'), findsOneWidget);
+    expect(find.text('在判断中选择「项目」，或点击右上角新建'), findsOneWidget);
+    expect(find.byKey(const Key('newProjectEmpty')), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('判据5：项目打标签后按标签筛选命中', (tester) async {
+    final tagged = await seedProject('装修书房', updatedAt: at(0, 10, 0));
+    await seedProject('季度税务申报', updatedAt: at(-1, 10, 0));
+    final tag = await TagService(db).createTag(name: '在家中');
+    await TagService(db).attachTags(tagged.id, [tag.id]);
+
+    await pumpApp(tester);
+    await go(tester, '项目');
+    expect(find.text('季度税务申报'), findsOneWidget);
+
+    await tester.tap(find.byKey(Key('projTagFilter-${tag.id}')));
+    await settle(tester);
+    expect(find.text('装修书房'), findsWidgets);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('projectList')),
+        matching: find.text('季度税务申报'),
+      ),
+      findsNothing,
+      reason: '筛选后未打标签的项目不再列出',
+    );
+
+    await tester.tap(find.byKey(const Key('projTagFilter-all')));
+    await settle(tester);
+    expect(find.text('季度税务申报'), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('子行动完成圈：完成后灰显、计数与进度更新', (tester) async {
+    // 手动归档：完成后停在 completed（默认 auto 会把完成子行动转归档）。
+    await db.metaSet('archiveMode', 'manual');
+    final p1 = await seedProject('装修书房', updatedAt: at(0, 10, 0));
+    await seedChild(p1.id, '确定书桌位置与尺寸', updatedAt: at(0, 9, 0));
+
+    await pumpApp(tester);
+    await go(tester, '项目');
+    await tester.tap(find.byKey(Key('project-row-${p1.id}')));
+    await settle(tester);
+    expect(find.text('0 / 1 已完成'), findsOneWidget);
+
+    final child = (await db.searchItems('确定书桌位置与尺寸')).single;
+    await tester.tap(find.byKey(Key('complete-child-${child.id}')));
+    await settle(tester);
+    final done = await db.taskItemById(child.id);
+    expect(done!.status, Status.completed);
+    expect(find.text('1 / 1 已完成'), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('选中项目打开右栏详情，归档后项目离开列表', (tester) async {
+    final p1 = await seedProject('装修书房', updatedAt: at(0, 10, 0));
+    await pumpApp(tester);
+    await go(tester, '项目');
+
+    expect(find.byKey(const Key('projectDetail')), findsOneWidget,
+        reason: '首项目默认选中，子行动卡可见');
+    expect(find.text('装修书房'), findsWidgets);
+
+    await tester.tap(find.byKey(Key('project-row-${p1.id}')));
+    // 右栏详情 200ms 宽度动画 + 详情流首帧：全部落地后再断言按钮。
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    expect(find.byKey(const Key('detailArchiveProject')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('detailArchiveProject')));
+    await settle(tester);
+    final archived = await db.taskItemById(p1.id);
+    expect(archived!.status, Status.archived);
+    expect(find.byKey(const Key('state-empty')), findsOneWidget,
+        reason: '唯一项目归档后列表空');
+    await closeDb(tester);
+  });
+}
+
+/// 与页面同款 MM-dd（预计元信息断言用）。
+String _shortDate(int millis) {
+  final d = DateTime.fromMillisecondsSinceEpoch(millis);
+  return '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}

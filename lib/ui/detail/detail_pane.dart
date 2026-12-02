@@ -246,6 +246,17 @@ class _DetailPaneState extends State<DetailPane> {
             spacing: 8,
             runSpacing: 8,
             children: [
+              // 04-项目 详情栏底部「归档」：项目完成并归档（archive 只收 completed，
+              // 活跃项目走 complete → archive 两步；子行动挂载不动，列表按状态过滤）。
+              if (item.kind == Kind.project)
+                ShadButton.secondary(
+                  key: const Key('detailArchiveProject'),
+                  onPressed: () => _run(() async {
+                    await _ts.complete(item.id);
+                    await _ts.archive(item.id);
+                  }),
+                  child: const Text('归档'),
+                ),
               if (isAction)
                 ShadButton(
                   onPressed: () => _run(() async {

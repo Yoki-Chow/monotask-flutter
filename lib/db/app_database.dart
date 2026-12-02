@@ -262,6 +262,41 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// 项目的子行动（04-项目 详情卡：活跃在前，已完成跟在后面灰显带勾）。
+  Stream<List<TaskItem>> watchProjectChildren(String projectID) {
+    final q = select(taskItems)
+      ..where((t) =>
+          t.parentID.equals(projectID) &
+          t.kind.equalsValue(Kind.action) &
+          t.status.isIn(['active', 'completed']))
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.status, mode: OrderingMode.asc),
+        (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
+      ]);
+    return q.watch();
+  }
+
+  /// 全部项目的子行动计数（04-项目 列表行 5/9 与行内进度条）。
+  Stream<Map<String, ({int done, int total})>> watchProjectChildCounts() {
+    final q = select(taskItems)
+      ..where((t) =>
+          t.kind.equalsValue(Kind.action) &
+          t.parentID.isNotNull() &
+          t.status.isNotIn(['trashed']));
+    return q.watch().map((rows) {
+      final byProject = <String, ({int done, int total})>{};
+      for (final r in rows) {
+        final cur =
+            byProject[r.parentID!] ?? (done: 0, total: 0);
+        byProject[r.parentID!] = (
+          done: cur.done + (r.status == Status.completed ? 1 : 0),
+          total: cur.total + 1,
+        );
+      }
+      return byProject;
+    });
+  }
+
   /// 归档池（archive.md 按月分组在 UI 层做）。
   Stream<List<TaskItem>> watchArchived() {
     final q = select(taskItems)

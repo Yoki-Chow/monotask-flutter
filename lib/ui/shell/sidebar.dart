@@ -37,8 +37,13 @@ class Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    final highlight = router.current.section;
-    return AnimatedContainer(
+    // 高亮跟随路由：侧栏不在壳层 _content 的 ListenableBuilder 子树里，
+    // 自己监听 router，否则跨分区导航后高亮停在旧分区（PR7 golden 发现）。
+    return AnimatedBuilder(
+      animation: router,
+      builder: (context, _) {
+        final highlight = router.current.section;
+        return AnimatedContainer(
       key: const Key('nav-rail'),
       duration: const Duration(milliseconds: 200),
       curve: Curves.easeOutCubic,
@@ -251,6 +256,8 @@ class Sidebar extends StatelessWidget {
           );
         },
       ),
+        );
+      },
     );
   }
 

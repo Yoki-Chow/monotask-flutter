@@ -200,8 +200,8 @@ void main() {
     await tester.tap(find.byKey(const Key('promptConfirm')));
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('装修'), findsOneWidget);
-    await tester.tap(find.text('装修'));
+    expect(find.text('装修'), findsWidgets, reason: '列表行 + 详情卡标题');
+    await tester.tap(find.text('装修').first);
     await settle(tester);
     expect(find.text('还没有子行动'), findsOneWidget, reason: '新项目子行动为空态');
 
@@ -612,13 +612,20 @@ void main() {
     await pumpApp(tester);
     await go(tester, '项目');
     await settle(tester);
-    expect(find.text('装修项目'), findsOneWidget);
-    expect(find.text('生活项目'), findsOneWidget);
+    expect(find.text('装修项目'), findsWidgets, reason: '列表行 + 详情卡标题（首项目默认选中）');
+    expect(find.text('生活项目'), findsWidgets);
 
     await tester.tap(find.byKey(Key('projTagFilter-${work.id}')));
     await settle(tester);
-    expect(find.text('装修项目'), findsOneWidget, reason: '挂 #工作 的项目命中');
-    expect(find.text('生活项目'), findsNothing, reason: '未挂的被滤掉');
+    expect(find.text('装修项目'), findsWidgets, reason: '挂 #工作 的项目命中');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('projectList')),
+        matching: find.text('生活项目'),
+      ),
+      findsNothing,
+      reason: '未挂的被滤掉',
+    );
     await closeDb(tester);
   });
 
