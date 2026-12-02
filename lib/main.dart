@@ -87,6 +87,9 @@ class MonotaskApp extends StatelessWidget {
   /// 「打开日志目录」注入点（测试用；生产为 explorer 打开数据目录，null 隐藏按钮）。
   final VoidCallback? openDataDir;
 
+  /// 设置写入注入点（测试用；06 p01 保存失败态），生产为 null 走 db.metaSet。
+  final Future<void> Function(String key, String value)? writeMeta;
+
   const MonotaskApp({
     super.key,
     required this.db,
@@ -94,6 +97,7 @@ class MonotaskApp extends StatelessWidget {
     this.pickDirectory,
     this.runExport,
     this.openDataDir,
+    this.writeMeta,
   });
 
   @override
@@ -119,6 +123,7 @@ class MonotaskApp extends StatelessWidget {
                   pickDirectory: pickDirectory,
                   runExport: runExport,
                   openDataDir: openDataDir,
+                  writeMeta: writeMeta,
                 ),
         );
       },

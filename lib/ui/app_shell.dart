@@ -45,6 +45,9 @@ class AppShell extends StatefulWidget {
   /// 「打开日志目录」注入点（行动页加载失败态；生产打开应用数据目录，测试计数）。
   final VoidCallback? openDataDir;
 
+  /// 设置写入注入点（06 p01 保存失败态；生产走 db.metaSet）。
+  final Future<void> Function(String key, String value)? writeMeta;
+
   const AppShell({
     super.key,
     required this.db,
@@ -52,6 +55,7 @@ class AppShell extends StatefulWidget {
     this.pickDirectory,
     this.runExport,
     this.openDataDir,
+    this.writeMeta,
   });
 
   @override
@@ -291,6 +295,7 @@ class _AppShellState extends State<AppShell> {
           themeMode: widget.themeMode,
           pickDirectory: widget.pickDirectory,
           runExport: widget.runExport,
+          writeMeta: widget.writeMeta,
         ),
       ),
       // 流程页全部转正；judgeGuide 随引导模式并入 judge。
