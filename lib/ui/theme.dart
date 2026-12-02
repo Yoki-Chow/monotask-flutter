@@ -113,6 +113,14 @@ ShadThemeData _buildTheme({
   // 控件圆角 4；容器 / 浮层圆角由各组件主题单独覆盖为 8 / 12。
   radius: const BorderRadius.all(Radius.circular(AppTokens.radiusControl)),
   buttonSizesTheme: _buildButtonSizes(),
+  // primary 按钮三态（13-交互状态：hover #4072DC、pressed #2557C4；
+  // 审计 A8：shadcn 默认 hover/press 都走 0.9 透明度，无独立按下态）。
+  // 深色沿用同两个状态色（深色 token 表无对应按钮状态色）。
+  primaryButtonTheme: ShadButtonTheme(
+    backgroundColor: colorScheme.primary,
+    hoverBackgroundColor: const Color(0xFF4072DC),
+    pressedBackgroundColor: const Color(0xFF2557C4),
+  ),
   switchTheme: _buildSwitchTheme(colorScheme),
   cardTheme: const ShadCardTheme(
     radius: BorderRadius.all(Radius.circular(AppTokens.radiusContainer)),

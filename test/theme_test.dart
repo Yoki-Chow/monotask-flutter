@@ -302,5 +302,23 @@ void main() {
       expect(switchSize.width, AppTokens.switchTrackWidth);
       expect(switchSize.height, AppTokens.switchTrackHeight);
     });
+
+    test('A8：primary 按钮悬停 #4072DC、按下 #2557C4（13-交互状态）', () {
+      expect(
+        appThemeLight.primaryButtonTheme.backgroundColor,
+        appThemeLight.colorScheme.primary,
+        reason: '常态底色不变',
+      );
+      expect(
+        appThemeLight.primaryButtonTheme.hoverBackgroundColor,
+        const Color(0xFF4072DC),
+        reason: 'A8 悬停 #4072DC',
+      );
+      expect(
+        appThemeLight.primaryButtonTheme.pressedBackgroundColor,
+        const Color(0xFF2557C4),
+        reason: 'A8 按下 #2557C4',
+      );
+    });
   });
 }
