@@ -555,4 +555,26 @@ void main() {
     expect(find.text('新建'), findsOneWidget);
     await closeDb(tester);
   });
+
+  testWidgets('B2：40 字长标签名在下拉里单行省略，无溢出异常', (tester) async {
+    final tagSvc = TagService(db);
+    final long = await tagSvc.createTag(
+      name: '这是一个很长很长的标签名称用来测试侧栏省略号是否正常工作',
+    );
+    await db.createItem(kind: Kind.action, title: '挂长标签的行动');
+    await tagSvc.attachTags((await db.searchItems('挂长标签的行动')).single.id, [
+      long.id,
+    ]);
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await openTagMenu(tester);
+    expect(
+      tester.takeException(),
+      isNull,
+      reason: 'B2 长标签名不溢出下拉卡片',
+    );
+    expect(find.byKey(Key('tagFilter-${long.id}')), findsOneWidget);
+    await closeDb(tester);
+  });
 }
