@@ -20,7 +20,7 @@ part 'app_database.g.dart';
   LocalMeta,
 ])
 class AppDatabase extends _$AppDatabase {
-  AppDatabase(QueryExecutor e) : super(e);
+  AppDatabase(super.e);
 
   AppDatabase.memory() : this(NativeDatabase.memory());
 
