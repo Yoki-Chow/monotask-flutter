@@ -14,6 +14,14 @@ ShellLayout shellLayoutForWidth(double width) => width <= 900
     ? ShellLayout.compact
     : ShellLayout.wide;
 
+/// 页面级快捷键登记：页面在挂载时登记自己接管的键，卸载时清空。
+/// Esc 默认 = 收起详情 / 退一级；页面登记 [onEscape] 返回 true 表示已处理，壳层不再退栈
+/// （行动页多选模式接管为「退出多选」）。Ctrl+A 默认无动作，行动页接管为全选 / 进入多选。
+class PageHotkeys extends ChangeNotifier {
+  bool Function()? onEscape;
+  VoidCallback? onSelectAll;
+}
+
 /// 壳层对页面暴露的能力。页面通过 `ShellScope.of(context)` 取路由、档位、
 /// 打开 / 收起详情，不再各自持有导航索引。
 class ShellScope extends InheritedWidget {
@@ -27,6 +35,9 @@ class ShellScope extends InheritedWidget {
   final void Function(String itemId) openDetail;
   final VoidCallback closeDetail;
 
+  /// 页面快捷键登记处（见 [PageHotkeys]）。
+  final PageHotkeys hotkeys;
+
   const ShellScope({
     super.key,
     required this.router,
@@ -36,6 +47,7 @@ class ShellScope extends InheritedWidget {
     required this.detailItemId,
     required this.openDetail,
     required this.closeDetail,
+    required this.hotkeys,
     required super.child,
   });
 

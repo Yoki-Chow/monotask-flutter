@@ -1,0 +1,558 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/db/app_database.dart';
+import 'package:monotask/domain/enums.dart';
+import 'package:monotask/domain/tag_service.dart';
+import 'package:monotask/domain/transition.dart';
+import 'package:monotask/ui/shared/page_header.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show LucideIcons;
+
+import 'ui_test_support.dart';
+
+/// 行动页取证（design/pages/01-行动 13 个状态页 + actions.md 完成判据）：
+/// 等待中 tab（判据 1）、日程视图（判据 2）、标签筛选（判据 6）、清单视图（判据 7）、
+/// 分组与今日清空横幅、多选与批量面板、新建行动、响应式头部精简、筛选行收起。
+void main() {
+  late AppDatabase db;
+  late ValueNotifier<ThemeMode> themeMode;
+
+  setUp(() {
+    db = AppDatabase.memory();
+    themeMode = ValueNotifier(ThemeMode.light);
+  });
+
+  tearDown(() async {
+    db.close().catchError((_) {}).ignore();
+  });
+
+  Future<void> pumpApp(WidgetTester tester, {double width = 1440}) =>
+      pumpAppUi(tester, db: db, themeMode: themeMode, width: width);
+
+  Future<void> closeDb(WidgetTester tester) => closeTestDb(tester, db);
+
+  /// 浮层（ShadPopover / ShadDialog）开启动画 150ms，里面的 StreamBuilder 再等一帧 drift 发射。
+  Future<void> settleOverlay(WidgetTester tester) async {
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+  }
+
+  Future<void> openTagMenu(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('tab-tagFilter')));
+    await settleOverlay(tester);
+  }
+
+  Future<void> ctrlA(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+  }
+
+  testWidgets('判据 1：等待中 tab 只显示 kind = waiting 的条目，行动 tab 底部带等待中组', (
+    tester,
+  ) async {
+    await db.createItem(kind: Kind.action, title: '一件行动');
+    final ts = db;
+    await ts.createItem(kind: Kind.waiting, title: '等甲回话');
+    await db.createItem(kind: Kind.action, title: '另一件行动');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    expect(
+      find.byKey(const Key('group-waiting')),
+      findsOneWidget,
+      reason: '行动列表底部有等待中组',
+    );
+    expect(find.text('等甲回话'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('tab-waiting')));
+    await settle(tester);
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    expect(find.byKey(const Key('actionList')), findsNothing);
+    expect(find.text('等甲回话'), findsOneWidget);
+    expect(find.text('一件行动'), findsNothing, reason: '等待中 tab 不显示行动');
+    expect(find.text('另一件行动'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tab-actions')));
+    await settle(tester);
+    expect(find.byKey(const Key('actionList')), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('判据 2：日程月网格当天格有标记，当天列表含该条；无日程条目不进网格', (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    await db.createItem(
+      kind: Kind.action,
+      title: '今天九点的事',
+      scheduledAt: at9am(today),
+    );
+    await db.createItem(kind: Kind.action, title: '没日程的事');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.byKey(const Key('view-schedule')));
+    await settle(tester);
+
+    expect(find.byKey(const Key('calendar')), findsOneWidget);
+    final markers = find.descendant(
+      of: find.byKey(const Key('calendar')),
+      matching: find.byKey(const Key('day-marker')),
+    );
+    expect(markers, findsOneWidget, reason: '只有一条带日程的行动，网格只有一个标记');
+    expect(find.byKey(const Key('calendar-day-list')), findsOneWidget);
+    expect(find.text('今天九点的事'), findsOneWidget, reason: '默认选中今天，当天列表含该条');
+    expect(find.text('没日程的事'), findsNothing, reason: '日程是 scheduledAt 的投影');
+    await closeDb(tester);
+  });
+
+  testWidgets('分组：今天 / 明天 / 以后 / 等待中，逾期归今天；行尾 chip 标签 / 项目 / 循环 / 时间', (
+    tester,
+  ) async {
+    final tagSvc = TagService(db);
+    final work = await tagSvc.createTag(name: '工作');
+    final project = await db.createItem(kind: Kind.project, title: '装修书房');
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final overdue = await db.createItem(
+      kind: Kind.action,
+      title: '逾期的事',
+      scheduledAt: at9am(today.subtract(const Duration(days: 2))),
+    );
+    final todayItem = await db.createItem(
+      kind: Kind.action,
+      title: '今天的事',
+      note: '带说明',
+      scheduledAt: at9am(today),
+      parentID: project.id,
+      recurrenceDays: 180,
+    );
+    await tagSvc.attachTags(todayItem.id, [work.id]);
+    await db.createItem(
+      kind: Kind.action,
+      title: '明天的事',
+      scheduledAt: at9am(today.add(const Duration(days: 1))),
+    );
+    await db.createItem(kind: Kind.action, title: '没日期的事');
+    await db.createItem(kind: Kind.waiting, title: '等待的事');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    final list = find.byKey(const Key('actionList'));
+    expect(list, findsOneWidget);
+    for (final key in [
+      'group-today',
+      'group-tomorrow',
+      'group-later',
+      'group-waiting',
+    ]) {
+      expect(
+        find.descendant(of: list, matching: find.byKey(Key(key))),
+        findsOneWidget,
+        reason: '分组 $key 存在',
+      );
+    }
+    // 顺序：今天 → 明天 → 以后 → 等待中
+    final ys = [
+      for (final key in [
+        'group-today',
+        'group-tomorrow',
+        'group-later',
+        'group-waiting',
+      ])
+        tester.getTopLeft(find.byKey(Key(key))).dy,
+    ];
+    expect(ys[0], lessThan(ys[1]));
+    expect(ys[1], lessThan(ys[2]));
+    expect(ys[2], lessThan(ys[3]));
+
+    final todayRow = find.byKey(Key('task-row-${todayItem.id}'));
+    expect(
+      find.descendant(of: todayRow, matching: find.text('#工作')),
+      findsOneWidget,
+      reason: '标签 chip',
+    );
+    expect(
+      find.descendant(of: todayRow, matching: find.text('装修书房')),
+      findsOneWidget,
+      reason: '所属项目 chip',
+    );
+    expect(
+      find.descendant(of: todayRow, matching: find.text('180 天')),
+      findsOneWidget,
+      reason: '循环 chip',
+    );
+    expect(
+      find.descendant(of: todayRow, matching: find.text('09:00')),
+      findsOneWidget,
+      reason: '今天的时间 chip 只写 HH:mm',
+    );
+    expect(
+      find.descendant(of: todayRow, matching: find.text('带说明')),
+      findsOneWidget,
+      reason: '说明行',
+    );
+    final overdueRow = find.byKey(Key('task-row-${overdue.id}'));
+    final overdueY = tester.getTopLeft(overdueRow).dy;
+    final todayHeaderY = tester
+        .getTopLeft(find.byKey(const Key('group-today')))
+        .dy;
+    final tomorrowHeaderY = tester
+        .getTopLeft(find.byKey(const Key('group-tomorrow')))
+        .dy;
+    expect(overdueY, greaterThan(todayHeaderY), reason: '逾期条目在「今天」组内');
+    expect(overdueY, lessThan(tomorrowHeaderY));
+    await closeDb(tester);
+  });
+
+  testWidgets('今日清空：今天的行动完成后收为横幅 + 灰字完成行；全部完成后显示庆祝文案', (tester) async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final a = await db.createItem(
+      kind: Kind.action,
+      title: '今天甲',
+      scheduledAt: at9am(today),
+    );
+    final b = await db.createItem(
+      kind: Kind.action,
+      title: '今天乙',
+      scheduledAt: at9am(today),
+    );
+    final c = await db.createItem(
+      kind: Kind.action,
+      title: '明天的事',
+      scheduledAt: at9am(today.add(const Duration(days: 1))),
+    );
+
+    // 完成行行首也带 completeDot key（实底勾、无 onTap），一律按行定位。
+    Finder dotOf(String id) => find.descendant(
+      of: find.byKey(Key('task-row-$id')),
+      matching: find.byKey(const Key('completeDot')),
+    );
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(dotOf(a.id));
+    await settle(tester);
+    expect(
+      find.byKey(const Key('banner-today')),
+      findsNothing,
+      reason: '今天还有未完成，不出横幅',
+    );
+    expect(find.text('今天甲'), findsNothing, reason: '完成即出列（自动归档）');
+
+    await tester.tap(dotOf(b.id));
+    await settle(tester);
+    expect(find.byKey(const Key('banner-today')), findsOneWidget);
+    expect(find.text('今天全部完成 · 明天还有 1 条行动'), findsOneWidget);
+    expect(find.text('今天甲'), findsOneWidget, reason: '今日已结条目以灰字完成行留在「今天」组');
+    expect(find.text('今天乙'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(Key('task-row-${a.id}')),
+        matching: find.byIcon(LucideIcons.check),
+      ),
+      findsOneWidget,
+      reason: '完成行行首是实底勾，不再是可点的空圈',
+    );
+    expect(
+      tester
+          .widget<GestureDetector>(
+            find.descendant(
+              of: find.byKey(Key('task-row-${a.id}')),
+              matching: find.byKey(const Key('completeDot')),
+            ),
+          )
+          .onTap,
+      isNull,
+      reason: '完成行不再响应点击完成',
+    );
+
+    await tester.tap(dotOf(c.id));
+    await settle(tester);
+    expect(find.text('全部完成，干得漂亮'), findsOneWidget);
+    expect(
+      find.byKey(const Key('state-empty')),
+      findsNothing,
+      reason: '有今日完成行时不显示空态',
+    );
+    await closeDb(tester);
+  });
+
+  testWidgets('空态与筛选无结果：无行动显示空态，筛选无命中显示「#标签 下暂无行动」', (tester) async {
+    final tagSvc = TagService(db);
+    final out = await tagSvc.createTag(name: '外出');
+    await db.createItem(kind: Kind.action, title: '在家的事');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    expect(find.byKey(const Key('state-empty')), findsNothing);
+    await openTagMenu(tester);
+    await tester.tap(find.byKey(Key('tagFilter-${out.id}')));
+    await settle(tester);
+    expect(find.byKey(const Key('state-filter-empty')), findsOneWidget);
+    expect(find.text('「#外出」下暂无行动'), findsOneWidget);
+    expect(find.text('在家的事'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('tab-tagFilter-all')));
+    await settle(tester);
+    expect(find.text('在家的事'), findsOneWidget);
+
+    // 清空行动 → 空态（等待中条目不算）
+    await TransitionService(db).trash((await db.searchItems('在家的事')).single.id);
+    await settle(tester);
+    expect(find.byKey(const Key('state-empty')), findsOneWidget);
+    expect(find.text('还没有任何行动'), findsOneWidget);
+    expect(find.byKey(const Key('emptyNewAction')), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('判据 7：保存筛选为清单视图，切换别的筛选后一键切回', (tester) async {
+    final tagSvc = TagService(db);
+    final morning = await tagSvc.createTag(name: '晨间');
+    final evening = await tagSvc.createTag(name: '夜间');
+    final m = await db.createItem(kind: Kind.action, title: '晨跑');
+    await tagSvc.attachTags(m.id, [morning.id]);
+    final e = await db.createItem(kind: Kind.action, title: '夜读');
+    await tagSvc.attachTags(e.id, [evening.id]);
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.byKey(Key('sidebar-tag-${morning.id}')));
+    await settle(tester);
+    expect(find.text('晨跑'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('outline-action-saveView')));
+    await settleOverlay(tester);
+    await tester.enterText(find.byKey(const Key('saveView-input')), '晨间清单');
+    await tester.tap(find.byKey(const Key('saveView-confirm')));
+    await settleOverlay(tester);
+    // 弹窗关闭动画期间输入框文字仍在树上，限定到侧栏找入口。
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('晨间清单'),
+      ),
+      findsOneWidget,
+      reason: '侧栏出现清单视图入口',
+    );
+    final view = (await db.metaGet('savedViews'))!;
+    expect(view, contains('晨间清单'));
+    expect(view, contains(morning.id));
+
+    // 切到别的筛选
+    await tester.tap(find.byKey(Key('sidebar-tag-${evening.id}')));
+    await settle(tester);
+    expect(find.text('夜读'), findsOneWidget);
+    expect(find.text('晨跑'), findsNothing);
+
+    // 一键切回
+    final viewID = (jsonDecode(view) as List).single['id'] as String;
+    await tester.tap(find.byKey(Key('saved-view-$viewID')));
+    await settle(tester);
+    expect(find.text('晨跑'), findsOneWidget, reason: '清单视图恢复原筛选条件');
+    expect(find.text('夜读'), findsNothing);
+    await closeDb(tester);
+  });
+
+  testWidgets('多选：按钮进入，行首方框勾选，批量标记完成；Ctrl+A 进入并全选，Esc 退出', (tester) async {
+    final a = await db.createItem(kind: Kind.action, title: '批量甲');
+    final b = await db.createItem(kind: Kind.action, title: '批量乙');
+    final c = await db.createItem(kind: Kind.action, title: '批量丙');
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget);
+    expect(find.byKey(const Key('batch-panel')), findsOneWidget);
+    expect(find.text('已选择 0 项'), findsOneWidget);
+    expect(
+      find.byKey(const Key('tab-actions')),
+      findsNothing,
+      reason: '多选时状态 tab 隐藏',
+    );
+    expect(
+      find.byKey(const Key('outline-action-multi')),
+      findsNothing,
+      reason: '筛选行被多选条替换',
+    );
+
+    // 整行点击切换勾选；点行不再打开详情
+    await tester.tap(find.text('批量甲'));
+    await settle(tester);
+    await tester.tap(find.byKey(Key('task-row-${b.id}')));
+    await settle(tester);
+    expect(find.text('已选择 2 项'), findsOneWidget);
+    expect(find.byKey(const Key('detail-panel')), findsNothing);
+
+    await tester.tap(find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.status, Status.archived);
+    expect((await db.taskItemById(b.id))!.status, Status.archived);
+    expect((await db.taskItemById(c.id))!.status, Status.active);
+    expect(
+      find.byKey(const Key('selection-bar')),
+      findsNothing,
+      reason: '批量操作后退出多选',
+    );
+    expect(find.text('批量丙'), findsOneWidget);
+
+    // Ctrl+A 进入多选并全选，Esc 退出
+    await ctrlA(tester);
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget);
+    expect(find.text('已选择 1 项'), findsOneWidget, reason: '进入多选即全选当前列表');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsNothing);
+    expect(
+      find.byKey(const Key('route-actions')),
+      findsOneWidget,
+      reason: 'Esc 被多选接管，不退路由',
+    );
+    await closeDb(tester);
+  });
+  testWidgets('批量：移动到项目 / 批量改日程 / 批量加标签 / 删除所选', (tester) async {
+    final tagSvc = TagService(db);
+    final home = await tagSvc.createTag(name: '在家中');
+    final project = await db.createItem(kind: Kind.project, title: '整理屋');
+    final a = await db.createItem(kind: Kind.action, title: '批甲');
+    final b = await db.createItem(kind: Kind.action, title: '批乙');
+
+    Future<void> selectBoth() async {
+      await ctrlA(tester);
+      await settle(tester);
+    }
+
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    await tester.tap(find.text('批甲'));
+    await tester.tap(find.text('批乙'));
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('batch-move')));
+    await settleOverlay(tester);
+    await tester.tap(find.byKey(Key('batchMove-option-${project.id}')));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.parentID, project.id);
+    expect((await db.taskItemById(b.id))!.parentID, project.id);
+    expect(find.byKey(const Key('batch-panel')), findsNothing);
+
+    await selectBoth();
+    await tester.tap(find.byKey(const Key('batch-schedule')));
+    await settleOverlay(tester);
+    await tester.tap(find.byKey(const Key('batchSchedule-option-tomorrow')));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.scheduledAt, isNotNull);
+    expect(
+      find.byKey(const Key('group-tomorrow')),
+      findsOneWidget,
+      reason: '改到明天后进「明天」组',
+    );
+
+    await selectBoth();
+    await tester.tap(find.byKey(const Key('batch-tags')));
+    await settleOverlay(tester);
+    await tester.tap(find.byKey(Key('tagOption-${home.id}')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await settle(tester);
+    expect((await db.tagsForItem(b.id)).map((t) => t.id), contains(home.id));
+
+    await selectBoth();
+    await tester.tap(find.byKey(const Key('batch-delete')));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.status, Status.trashed);
+    expect((await db.taskItemById(b.id))!.status, Status.trashed);
+    await closeDb(tester);
+  });
+
+  testWidgets('新建行动：顶栏按钮弹输入框，落库后进「以后」组', (tester) async {
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.byKey(const Key('newAction')));
+    await settleOverlay(tester);
+    await tester.enterText(find.byKey(const Key('newAction-input')), '给花浇水');
+    await tester.tap(find.byKey(const Key('newAction-confirm')));
+    await settleOverlay(tester);
+    final item = (await db.searchItems('给花浇水')).single;
+    expect(item.kind, Kind.action);
+    expect(item.status, Status.active);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('actionList')),
+        matching: find.text('给花浇水'),
+      ),
+      findsOneWidget,
+      reason: '新建的无日程行动落在列表里（「以后」组）',
+    );
+    await closeDb(tester);
+  });
+
+  testWidgets('点行打开详情面板（行动-已选中）', (tester) async {
+    await db.createItem(kind: Kind.action, title: '看详情');
+    await pumpApp(tester);
+    await go(tester, '行动');
+    await tester.tap(find.text('看详情'));
+    await settle(tester);
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('看详情'),
+      ),
+      findsOneWidget,
+    );
+    await closeDb(tester);
+  });
+
+  testWidgets('筛选行收起键：隐藏筛选行，收起键移到 tab 行可再展开', (tester) async {
+    await pumpApp(tester);
+    await go(tester, '行动');
+    expect(find.byKey(const Key('outline-action-multi')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('icon-button-collapse')));
+    await settle(tester);
+    expect(find.byKey(const Key('outline-action-multi')), findsNothing);
+    expect(find.byKey(const Key('icon-button-expand')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('icon-button-expand')));
+    await settle(tester);
+    expect(find.byKey(const Key('outline-action-multi')), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('响应式（14-响应式）：≤1200 隐藏搜索框与筛选行、按钮缩为「新建」；≤900 再隐藏分段', (
+    tester,
+  ) async {
+    await pumpApp(tester, width: 1024);
+    await go(tester, '行动');
+    expect(find.byType(SearchBox), findsNothing, reason: '1024 宽不显示搜索框');
+    expect(
+      find.byKey(const Key('view-schedule')),
+      findsOneWidget,
+      reason: '1024 保留分段',
+    );
+    expect(find.text('新建'), findsOneWidget);
+    expect(
+      find.byKey(const Key('outline-action-multi')),
+      findsNothing,
+      reason: '1024 隐藏筛选行',
+    );
+    expect(find.byKey(const Key('tab-actions')), findsOneWidget);
+
+    await pumpApp(tester, width: 800);
+    await go(tester, '行动');
+    expect(
+      find.byKey(const Key('view-schedule')),
+      findsNothing,
+      reason: '800 隐藏分段',
+    );
+    expect(find.text('新建'), findsOneWidget);
+    await closeDb(tester);
+  });
+}

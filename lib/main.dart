@@ -62,7 +62,16 @@ Future<void> main(List<String> args) async {
     themeMode.value = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
   }
 
-  runApp(MonotaskApp(db: db, themeMode: themeMode));
+  runApp(
+    MonotaskApp(
+      db: db,
+      themeMode: themeMode,
+      // 加载失败态的「打开日志目录」：当前没有日志文件，打开应用数据目录（sqlite 所在处）。
+      openDataDir: Platform.isWindows
+          ? () => Process.run('explorer', [dir.path])
+          : null,
+    ),
+  );
 }
 
 class MonotaskApp extends StatelessWidget {
@@ -75,12 +84,16 @@ class MonotaskApp extends StatelessWidget {
   /// 导出执行注入点（测试用）。
   final Future<int> Function(Directory dir)? runExport;
 
+  /// 「打开日志目录」注入点（测试用；生产为 explorer 打开数据目录，null 隐藏按钮）。
+  final VoidCallback? openDataDir;
+
   const MonotaskApp({
     super.key,
     required this.db,
     required this.themeMode,
     this.pickDirectory,
     this.runExport,
+    this.openDataDir,
   });
 
   @override
@@ -105,6 +118,7 @@ class MonotaskApp extends StatelessWidget {
                   themeMode: themeMode,
                   pickDirectory: pickDirectory,
                   runExport: runExport,
+                  openDataDir: openDataDir,
                 ),
         );
       },

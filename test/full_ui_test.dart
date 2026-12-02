@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -10,11 +9,15 @@ import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
 import 'package:monotask/ui/detail/detail_pane.dart';
+import 'package:monotask/ui/shared/page_header.dart';
 import 'package:monotask/ui/shared/search_field.dart';
 
+import 'ui_test_support.dart';
+
 /// 全 UI 主环取证：判断归类 → 盒子 → 完成 → 归档 / 恢复，删除两路径，
-/// 项目新建/子行动/降级，设置主题切换，全局搜索
-/// （features/judge|actions|projects|boxes|settings|search.md）。
+/// 项目新建/子行动/降级，设置主题切换，行动页内搜索与标签筛选
+/// （features/judge|actions|projects|boxes|settings|tags|search.md）。
+/// 跨盒子全局搜索页的判据 2/3/4 随 route-search 实现（feat/ui-search）取证。
 void main() {
   late AppDatabase db;
   late ValueNotifier<ThemeMode> themeMode;
@@ -30,66 +33,13 @@ void main() {
     db.close().catchError((_) {}).ignore();
   });
 
-  /// 测试体收尾：先卸载整棵 App（切断 drift stream 的活跃订阅，否则
-  /// 写库后的再订阅会让 close() 在 fake async 下等一个永不到达的时刻），
-  /// 再把假时钟推过 drift stream 缓存的 grace-period 后关库。
-  /// 注意：DB 侧断言一律用一次性查询（taskItemById / searchItems），
-  /// 不要 `await db.watchX().first`——first 取消订阅会让后续 pump 永久卡死。
-  Future<void> closeDb(WidgetTester tester) async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(const Duration(days: 1));
-    await tester.pump();
-    try {
-      await db.close();
-    } catch (_) {}
-  }
+  Future<void> pumpApp(WidgetTester tester) =>
+      pumpAppUi(tester, db: db, themeMode: themeMode);
 
-  /// 连续 capture 可能落在同一毫秒，updatedAt 平局时按 id 排序（随机 UUID），
-  /// 列表序不确定。按 seed.dart 先例回写 updatedAt 固定顺序（只动展示序，不动状态机）。
-  Future<void> pinOrder(List<String> titlesOldestFirst) async {
-    final base = DateTime.now().millisecondsSinceEpoch;
-    for (final (i, title) in titlesOldestFirst.indexed) {
-      await (db.update(
-        db.taskItems,
-      )..where((t) => t.title.equals(title))).write(
-        TaskItemsCompanion(
-          updatedAt: Value(base - (titlesOldestFirst.length - 1 - i) * 1000),
-        ),
-      );
-    }
-  }
+  Future<void> closeDb(WidgetTester tester) => closeTestDb(tester, db);
 
-  /// StreamBuilder 切流/新订阅的第一帧 snapshot.data 为 null（渲染成空态），
-  /// drift 发射后的重绘需要再过一帧：流驱动的可见断言前统一 settle。
-  Future<void> settle(WidgetTester tester) async {
-    await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
-  }
-
-  Future<void> pumpApp(WidgetTester tester) async {
-    // 设计稿基准画布 1440x900：侧栏展开、详情面板可用（≤1200 会自动折叠并收起详情）。
-    tester.view.physicalSize = const Size(1440, 900);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
-    await settle(tester);
-  }
-
-  Future<void> go(WidgetTester tester, String label) async {
-    final idx = switch (label) {
-      '行动' => 0,
-      '项目' => 1,
-      '收集' => 2,
-      '沉淀' => 3,
-      _ => 4,
-    };
-    await tester.tap(find.byKey(Key('nav-item-$idx')));
-    await settle(tester);
-  }
-
-  /// 侧栏也渲染标签名（#组 / 子标签），页面内按文字定位时限定在路由根节点下。
-  Finder inRoute(String route, Finder finder) =>
-      find.descendant(of: find.byKey(Key('route-$route')), matching: finder);
+  Future<void> pinOrder(List<String> titlesOldestFirst) =>
+      pinItemOrder(db, titlesOldestFirst);
 
   testWidgets('判断主环：五选归类分流到对应盒子，跳过留收件箱，撤回回队首', (tester) async {
     await db.captureInboxItem(title: '去行动');
@@ -126,8 +76,18 @@ void main() {
     expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类');
 
     await go(tester, '行动');
-    expect(find.text('行动列表是空的'), findsOneWidget, reason: '去行动进的是垃圾箱，行动页应空');
-    await tester.tap(find.text('等待中'));
+    expect(
+      find.byKey(const Key('group-today')),
+      findsNothing,
+      reason: '去行动进的是垃圾箱，今天组不出现',
+    );
+    expect(
+      find.byKey(const Key('group-waiting')),
+      findsOneWidget,
+      reason: '行动列表底部仍带等待中组（01-行动 基础页）',
+    );
+    expect(find.text('去行动'), findsNothing);
+    await tester.tap(find.byKey(const Key('tab-waiting')));
     await settle(tester);
     expect(find.text('去等待'), findsOneWidget);
 
@@ -266,7 +226,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('全局搜索：跨盒子命中、垃圾箱不出现', (tester) async {
+  testWidgets('行动页内搜索：含归档、不含垃圾箱与收件，无结果给空态', (tester) async {
     await db.captureInboxItem(title: '买牛奶', note: '下班顺路');
     final archived = await db.createItem(kind: Kind.action, title: '续订牛奶配送');
     final ts = TransitionService(db);
@@ -276,13 +236,43 @@ void main() {
 
     await pumpApp(tester);
     await go(tester, '行动');
-    await tester.enterText(find.byKey(const Key('globalSearch')), '牛奶');
+    await tester.enterText(find.byKey(const Key('search-input-actions')), '牛奶');
     await settle(tester);
 
     expect(find.byKey(const Key('searchResults')), findsOneWidget);
-    expect(find.text('买牛奶'), findsOneWidget, reason: '收件命中');
     expect(find.text('续订牛奶配送'), findsOneWidget, reason: '归档命中');
+    expect(find.text('买牛奶'), findsNothing, reason: '行动页只搜 kind = action');
     expect(find.text('牛奶盒子丢掉'), findsNothing, reason: '垃圾箱不进搜索');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('searchResults')),
+        matching: find.byKey(const Key('completeDot')),
+      ),
+      findsNothing,
+      reason: '结果行无完成圈（search.md 判据 4）',
+    );
+
+    await tester.enterText(
+      find.byKey(const Key('search-input-actions')),
+      'xyz abc',
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('state-search-empty')), findsOneWidget);
+    expect(find.text('没有找到匹配的行动'), findsOneWidget);
+
+    // 点结果进详情
+    await tester.enterText(find.byKey(const Key('search-input-actions')), '续订');
+    await settle(tester);
+    await tester.tap(find.text('续订牛奶配送'));
+    await settle(tester);
+    expect(
+      find.descendant(
+        of: find.byType(DetailPane),
+        matching: find.text('续订牛奶配送'),
+      ),
+      findsOneWidget,
+      reason: '点结果进详情面板',
+    );
     await closeDb(tester);
   });
 
@@ -505,17 +495,40 @@ void main() {
     await settle(tester);
     expect(find.text('无关行动'), findsOneWidget, reason: '未筛选时全量可见');
 
+    // 页内下拉：两级分组随 watchTags 展开（浮层动画 150ms + 流再一帧）
+    await tester.tap(find.byKey(const Key('tab-tagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(find.byKey(const Key('tagFilterMenu')), findsOneWidget);
+    expect(
+      find.byKey(Key('tagFilter-${work.id}')),
+      findsOneWidget,
+      reason: '下拉列出组',
+    );
+    expect(
+      find.byKey(Key('tagFilter-${deep.id}')),
+      findsOneWidget,
+      reason: '组内子标签列出',
+    );
     await tester.tap(find.byKey(Key('tagFilter-${work.id}')));
     await settle(tester);
+    expect(find.text('标签 ×1'), findsOneWidget, reason: '筛选中 chip 显示计数');
     expect(find.text('挂组的行动'), findsOneWidget, reason: '直接挂组命中');
     expect(find.text('挂子标签的行动'), findsOneWidget, reason: '组 ∪ 子标签');
     expect(find.text('写书子行动'), findsOneWidget, reason: '父项目挂标签归集子行动');
     expect(find.text('无关行动'), findsNothing, reason: '未挂的被滤掉');
     expect(find.text('在家里的行动'), findsNothing, reason: '别组不命中');
 
-    await tester.tap(find.byKey(const Key('tagFilter-all')));
+    await tester.tap(find.byKey(const Key('tab-tagFilter-all')));
     await settle(tester);
     expect(find.text('无关行动'), findsOneWidget, reason: '「全部」恢复全量');
+
+    // 侧栏标签项是同一筛选的另一入口，页面 chip 与侧栏高亮共用路由 arg
+    await tester.tap(find.byKey(Key('sidebar-tag-${home.id}')));
+    await settle(tester);
+    expect(find.text('在家里的行动'), findsOneWidget, reason: '侧栏标签筛选命中');
+    expect(find.text('无关行动'), findsNothing);
+    expect(find.text('标签 ×1'), findsOneWidget);
     await closeDb(tester);
   });
 
@@ -524,27 +537,43 @@ void main() {
     final home = await tagSvc.createTag(name: '在家中');
     final a = await db.createItem(kind: Kind.action, title: '在家做的事');
     await tagSvc.attachTags(a.id, [home.id]);
+    await db.createItem(kind: Kind.action, title: '别处的事');
 
     await pumpApp(tester);
     await go(tester, '行动');
     await settle(tester);
+
+    await tester.tap(find.byKey(const Key('tab-tagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
     expect(
-      inRoute('actions', find.text('#在家中')),
+      find.descendant(
+        of: find.byKey(const Key('tagFilterMenu')),
+        matching: find.text('#在家中'),
+      ),
       findsOneWidget,
-      reason: '筛选条显示旧名',
+      reason: '下拉显示旧名',
     );
+    await tester.tap(find.byKey(Key('tagFilter-${home.id}')));
+    await settle(tester);
+    expect(find.text('在家做的事'), findsOneWidget, reason: '旧名筛选命中挂载条目');
 
     await tagSvc.renameTag(home.id, '宅家');
     await settle(tester);
-    expect(
-      inRoute('actions', find.text('#宅家')),
-      findsOneWidget,
-      reason: '重命名后筛选条显示新名',
-    );
+    expect(find.text('在家做的事'), findsOneWidget, reason: '重命名不丢筛选');
+    expect(find.text('别处的事'), findsNothing);
 
-    await tester.tap(find.byKey(Key('tagFilter-${home.id}')));
+    await tester.tap(find.byKey(const Key('tab-tagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
     await settle(tester);
-    expect(find.text('在家做的事'), findsOneWidget, reason: '新名筛选命中挂载条目');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('tagFilterMenu')),
+        matching: find.text('#宅家'),
+      ),
+      findsOneWidget,
+      reason: '下拉显示新名',
+    );
     await closeDb(tester);
   });
 
@@ -568,65 +597,30 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('全局搜索：类型筛选、标签筛选、结果无直接操作、点结果进详情（search.md 判据 2/3/4）', (
-    tester,
-  ) async {
+  testWidgets('行动页内搜索随标签筛选收窄（search.md 判据 3）', (tester) async {
     final tagSvc = TagService(db);
     final home = await tagSvc.createTag(name: '在家中');
-    await db.captureInboxItem(title: '牛奶收件');
     final taggedAction = await db.createItem(kind: Kind.action, title: '牛奶行动');
     await tagSvc.attachTags(taggedAction.id, [home.id]);
     await db.createItem(kind: Kind.action, title: '牛奶行动乙');
-    await db.createItem(kind: Kind.project, title: '牛奶项目');
-    final trashedItem = await db.createItem(kind: Kind.action, title: '牛奶垃圾');
-    await TransitionService(db).trash(trashedItem.id);
 
     await pumpApp(tester);
     await go(tester, '行动');
-    await tester.enterText(find.byKey(const Key('globalSearch')), '牛奶');
+    await tester.enterText(find.byKey(const Key('search-input-actions')), '牛奶');
     await settle(tester);
     expect(find.byKey(const Key('searchResults')), findsOneWidget);
-    expect(find.text('牛奶收件'), findsOneWidget, reason: '未筛选含收件');
-    expect(find.text('牛奶项目'), findsOneWidget, reason: '未筛选含项目');
-    expect(find.text('牛奶垃圾'), findsNothing, reason: '垃圾箱不进搜索');
+    expect(find.text('牛奶行动乙'), findsOneWidget, reason: '未筛选全量命中');
 
-    // 类型筛选：只剩项目
-    await tester.tap(find.byKey(const Key('searchKind-project')));
-    await settle(tester);
-    expect(find.text('牛奶项目'), findsOneWidget, reason: '类型筛选选项目只剩项目');
-    expect(find.text('牛奶收件'), findsNothing);
-    expect(find.text('牛奶行动'), findsNothing);
-    expect(find.text('牛奶行动乙'), findsNothing);
-    await tester.tap(find.byKey(const Key('searchKind-all')));
-    await settle(tester);
-
-    // 标签筛选：全部结果挂 #在家中
-    await tester.tap(find.byKey(Key('searchTag-${home.id}')));
+    await tester.tap(find.byKey(Key('sidebar-tag-${home.id}')));
     await settle(tester);
     expect(find.text('牛奶行动'), findsOneWidget, reason: '挂 #在家中 的命中');
     expect(find.text('牛奶行动乙'), findsNothing, reason: '未挂的被滤掉');
-    expect(find.text('牛奶收件'), findsNothing, reason: '收件不挂标签');
-
-    // 结果无完成/删除直接操作；点结果进详情
-    expect(
-      find.descendant(
-        of: find.byKey(const Key('searchResults')),
-        matching: find.byKey(const Key('completeDot')),
-      ),
-      findsNothing,
-      reason: '结果上无直接操作（search.md 判据 4）',
-    );
-    await tester.tap(find.text('牛奶行动'));
-    await settle(tester);
-    expect(
-      find.descendant(of: find.byType(DetailPane), matching: find.text('牛奶行动')),
-      findsOneWidget,
-      reason: '点结果进详情页',
-    );
     await closeDb(tester);
   });
 
-  testWidgets('局部搜索：收集页与归档页复用同一搜索组件（search.md 判据 5）', (tester) async {
+  testWidgets('局部搜索：收集页与归档页复用同一搜索组件，行动页用 SearchBox（search.md 判据 5）', (
+    tester,
+  ) async {
     final ts = TransitionService(db);
     await db.captureInboxItem(title: '买牛奶');
     await db.captureInboxItem(title: '遛狗');
@@ -634,12 +628,23 @@ void main() {
     await ts.archive((await ts.complete(archivedA.id)).id);
     final archivedB = await db.createItem(kind: Kind.action, title: '归档猫砂');
     await ts.archive((await ts.complete(archivedB.id)).id);
+    await db.createItem(kind: Kind.action, title: '活着的牛奶事');
 
     await pumpApp(tester);
     expect(find.byType(SearchField), findsOneWidget, reason: '收集页局部搜索用共享组件');
     await go(tester, '行动');
-    expect(find.byType(SearchField), findsOneWidget, reason: '行动页全局搜索用同一组件');
+    expect(
+      find.byType(SearchBox),
+      findsOneWidget,
+      reason: '行动页用 13-交互状态 的页内搜索框',
+    );
+    expect(find.byType(SearchField), findsNothing);
+    await tester.enterText(find.byKey(const Key('search-input-actions')), '牛奶');
+    await settle(tester);
+    expect(find.text('活着的牛奶事'), findsOneWidget);
+    expect(find.text('归档牛奶盒'), findsOneWidget, reason: '行动页搜索含归档');
     await go(tester, '收集');
+    expect(find.byType(SearchBox), findsNothing, reason: '收集页未重构前仍用旧组件');
 
     await tester.enterText(find.byKey(const Key('inboxSearch')), '牛奶');
     await settle(tester);

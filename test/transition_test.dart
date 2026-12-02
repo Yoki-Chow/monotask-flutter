@@ -240,6 +240,26 @@ void main() {
     await expectLater(tx.trash(archivedItem.id), throwsA(isA<StateError>()));
   });
 
+  test('moveToProject: 只改 parentID，可脱离；项目自身与归档项目被拒', () async {
+    await seedItem(id: 'proj-1', kind: Kind.project, status: Status.active);
+    await seedItem(id: 'proj-2', kind: Kind.project, status: Status.archived);
+    final item = await seedItem(id: 'a-1', kind: Kind.action, status: Status.active, scheduledAt: 5);
+    final project = await seedItem(id: 'p-1', kind: Kind.project, status: Status.active);
+
+    final moved = await tx.moveToProject(item.id, 'proj-1');
+    expect(moved.parentID, 'proj-1');
+    expect(moved.kind, Kind.action);
+    expect(moved.status, Status.active);
+    expect(moved.scheduledAt, 5, reason: '日程不动');
+    expect(moved.hlc, isNot(item.hlc), reason: 'hlc 推进');
+
+    final detached = await tx.moveToProject(item.id, null);
+    expect(detached.parentID, isNull);
+
+    await expectLater(tx.moveToProject(item.id, 'proj-2'), throwsA(isA<StateError>()), reason: '归档项目不是合法目标');
+    await expectLater(tx.moveToProject(project.id, 'proj-1'), throwsA(isA<StateError>()), reason: '项目不能挂到项目下');
+  });
+
   // ---- 引导模式领域扩展（judge.md 判据 9-17 的数据层地基） ----
 
   test('classify to reference: kind=reference active（判据10，reference 唯一到达路径）', () async {

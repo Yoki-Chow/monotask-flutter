@@ -183,6 +183,28 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// 今日已结的行动（01-行动「今日清空 / 全部完成」横幅的判据）：
+  /// kind = action、status ∈ {completed, archived}、updatedAt ≥ settledSince（当日零点）、
+  /// 且日程在 dueBefore（明日零点）之前，即原本属于「今天」分组的条目。
+  /// 自动归档下完成即 archived，手动归档下停在 completed，两者都算。
+  Stream<List<TaskItem>> watchActionsSettledToday({
+    required int settledSince,
+    required int dueBefore,
+  }) {
+    final q = select(taskItems)
+      ..where(
+        (t) =>
+            t.kind.equalsValue(Kind.action) &
+            t.status.isIn(['completed', 'archived']) &
+            t.updatedAt.isBiggerOrEqualValue(settledSince) &
+            t.scheduledAt.isSmallerThanValue(dueBefore),
+      )
+      ..orderBy([
+        (t) => OrderingTerm(expression: t.scheduledAt, mode: OrderingMode.asc),
+      ]);
+    return q.watch();
+  }
+
   /// 按标签筛选项目：直接挂载（项目可挂标签，无父级展开）。
   Stream<List<TaskItem>> watchProjectsTagged(Set<String> tagIDs) {
     final tagged = existsQuery(
@@ -446,6 +468,25 @@ class AppDatabase extends _$AppDatabase {
         tags.deleted.equals(false),
       );
     return q.map((row) => row.readTable(tags)).watch();
+  }
+
+  /// 全部条目的标签挂载，按条目分组（行动页列表行的 #chip 用，一次监听全列表）。
+  Stream<Map<String, List<Tag>>> watchTagsByItem() {
+    final itemID = itemTags.itemID;
+    final q = select(tags).join([
+          innerJoin(itemTags, itemTags.tagID.equalsExp(tags.id), useColumns: false),
+        ])
+        ..addColumns([itemID])
+        ..where(tags.deleted.equals(false));
+    return q.watch().map((rows) {
+      final byItem = <String, List<Tag>>{};
+      for (final row in rows) {
+        byItem
+            .putIfAbsent(row.read(itemID)!, () => [])
+            .add(row.readTable(tags));
+      }
+      return byItem;
+    });
   }
 
   Future<String?> metaGet(String key) async {

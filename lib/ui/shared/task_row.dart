@@ -21,6 +21,12 @@ class TaskRow extends StatefulWidget {
   final ValueChanged<bool>? onChecked;
   final String? keyName;
 
+  /// 搜索结果行无直接操作（search.md 判据 4）：隐藏行首完成圈。
+  final bool showLeading;
+
+  /// 弱化行（01-行动「以后」无日程条目、「等待中」组）：标题 textFaint，不加删除线。
+  final bool dimmed;
+
   const TaskRow({
     super.key,
     required this.title,
@@ -35,6 +41,8 @@ class TaskRow extends StatefulWidget {
     this.onComplete,
     this.onChecked,
     this.keyName,
+    this.showLeading = true,
+    this.dimmed = false,
   });
 
   /// 行内左右留白：完成圈距列表左缘 16（334 - 318）。
@@ -58,7 +66,7 @@ class _TaskRowState extends State<TaskRow> {
         : (_hovered
               ? colors.custom['surfaceLow']
               : colors.background.withValues(alpha: 0));
-    final titleColor = widget.completed
+    final titleColor = widget.completed || widget.dimmed
         ? colors.custom['textFaint']
         : colors.foreground;
     return Column(
@@ -72,6 +80,8 @@ class _TaskRowState extends State<TaskRow> {
             onTap: widget.onTap,
             child: Container(
               key: Key('task-row-${widget.keyName ?? widget.title}'),
+              // 无说明行 54、带说明 62（13-交互状态：任务行高 54–58）。
+              constraints: const BoxConstraints(minHeight: 54),
               color: bg,
               padding: const EdgeInsets.symmetric(
                 horizontal: TaskRow.horizontalPadding,
@@ -79,16 +89,18 @@ class _TaskRowState extends State<TaskRow> {
               ),
               child: Row(
                 children: [
-                  _Leading(
-                    selectionMode: widget.selectionMode,
-                    checked: widget.selectionMode
-                        ? widget.checked
-                        : widget.completed,
-                    onTap: widget.selectionMode
-                        ? () => widget.onChecked?.call(!widget.checked)
-                        : widget.onComplete,
-                  ),
-                  const SizedBox(width: 14),
+                  if (widget.showLeading) ...[
+                    _Leading(
+                      selectionMode: widget.selectionMode,
+                      checked: widget.selectionMode
+                          ? widget.checked
+                          : widget.completed,
+                      onTap: widget.selectionMode
+                          ? () => widget.onChecked?.call(!widget.checked)
+                          : widget.onComplete,
+                    ),
+                    const SizedBox(width: 14),
+                  ],
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,8 +155,8 @@ class _TaskRowState extends State<TaskRow> {
   }
 }
 
-/// 行首控件：默认 18px 圆圈（stroke #C6C7CE 1.5，点击即完成）；
-/// 多选模式 18px 方框（选中 accent 实底 + 白勾）。命中区拉到 32。
+/// 行首控件：默认 18px 圆圈（stroke #C6C7CE 1.5，点击即完成；完成态 accent 实底 + 白勾，
+/// 01-行动-今日清空 页）；多选模式 18px 方框（选中 accent 实底 + 白勾）。命中区拉到 32。
 class _Leading extends StatefulWidget {
   final bool selectionMode;
   final bool checked;
@@ -174,6 +186,8 @@ class _LeadingState extends State<_Leading> {
       onExit: (_) => setState(() => _hovered = false),
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
+        // 完成圈的稳定 key（多选方框不挂，避免与行点击混淆）。
+        key: widget.selectionMode ? null : const Key('completeDot'),
         behavior: HitTestBehavior.opaque,
         onTap: widget.onTap,
         child: SizedBox(
@@ -192,9 +206,7 @@ class _LeadingState extends State<_Leading> {
                         Radius.circular(AppTokens.radiusControl),
                       )
                     : null,
-                color: widget.selectionMode && widget.checked
-                    ? colors.primary
-                    : null,
+                color: widget.checked ? colors.primary : null,
                 border: widget.checked
                     ? null
                     : Border.all(color: stroke, width: 1.5),
@@ -203,9 +215,7 @@ class _LeadingState extends State<_Leading> {
                   ? Icon(
                       LucideIcons.check,
                       size: 12,
-                      color: widget.selectionMode
-                          ? colors.primaryForeground
-                          : colors.primary,
+                      color: colors.primaryForeground,
                     )
                   : null,
             ),

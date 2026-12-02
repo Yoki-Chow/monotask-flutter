@@ -22,7 +22,8 @@ import 'tokens.dart';
 /// 侧栏工作台壳（DECISIONS.md 2026-11-09 决策，2026-12-02 按 design/pages/ 重构）：
 /// 顶部 40px 标题栏（logo + 窗口三键）｜ 左侧栏 244 / 折叠 64 ｜ 内容区 ｜ 右侧按需详情面板 240。
 /// 导航走 [AppRouter]：侧栏入口 enter，流程页 push（判断 / 引导 / 回收站 / 回顾 / 归档 / 搜索）。
-/// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级、Ctrl+F 全局搜索。
+/// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级（页面可经 [PageHotkeys] 接管）、
+/// Ctrl+F 全局搜索、Ctrl+A 交给当前页面（行动页：全选 / 进入多选）。
 /// 断点（14-响应式）：≤1200 侧栏自动折叠且详情面板收起；≤900 头部精简。
 class AppShell extends StatefulWidget {
   final AppDatabase db;
@@ -34,12 +35,16 @@ class AppShell extends StatefulWidget {
   /// 导出执行注入点（透传给设置页；测试用）。
   final Future<int> Function(Directory dir)? runExport;
 
+  /// 「打开日志目录」注入点（行动页加载失败态；生产打开应用数据目录，测试计数）。
+  final VoidCallback? openDataDir;
+
   const AppShell({
     super.key,
     required this.db,
     required this.themeMode,
     this.pickDirectory,
     this.runExport,
+    this.openDataDir,
   });
 
   @override
@@ -49,6 +54,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   /// 默认落在「收集」：GTD 的第一站（与重构前一致）。
   final _router = AppRouter();
+  final _hotkeys = PageHotkeys();
   late SavedViewsStore _savedViews;
 
   /// 用户手动折叠 / 展开的结果；null = 跟随断点自动值。断点切换时重置。
@@ -77,6 +83,7 @@ class _AppShellState extends State<AppShell> {
   void dispose() {
     _detailItemId.dispose();
     _router.dispose();
+    _hotkeys.dispose();
     _savedViews.dispose();
     super.dispose();
   }
@@ -95,12 +102,14 @@ class _AppShellState extends State<AppShell> {
     _detailItemId.value = null;
   }
 
+  /// Esc：先收最上层覆盖（详情面板），再问当前页面（如多选模式），最后退一级。
   void _onEscape() {
     if (_detailItemId.value != null) {
       _closeDetail();
-    } else {
-      _router.back();
+      return;
     }
+    if (_hotkeys.onEscape?.call() ?? false) return;
+    _router.back();
   }
 
   @override
@@ -116,6 +125,8 @@ class _AppShellState extends State<AppShell> {
         const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
         const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
             _router.push(AppRoute.search),
+        const SingleActivator(LogicalKeyboardKey.keyA, control: true): () =>
+            _hotkeys.onSelectAll?.call(),
       },
       child: Focus(
         autofocus: true,
@@ -141,6 +152,7 @@ class _AppShellState extends State<AppShell> {
               detailItemId: _detailItemId,
               openDetail: layout == ShellLayout.wide ? _openDetail : (_) {},
               closeDetail: _closeDetail,
+              hotkeys: _hotkeys,
               child: ColoredBox(
                 color: colors.background,
                 child: Column(
@@ -202,7 +214,13 @@ class _AppShellState extends State<AppShell> {
     return switch (route) {
       AppRoute.actions => _route(
         route,
-        ActionsPage(db: widget.db, onOpenDetail: _openDetail),
+        ActionsPage(
+          db: widget.db,
+          arg: _router.arg,
+          savedViews: _savedViews,
+          onOpenDetail: _openDetail,
+          onOpenLogs: widget.openDataDir,
+        ),
       ),
       AppRoute.projects => _route(
         route,

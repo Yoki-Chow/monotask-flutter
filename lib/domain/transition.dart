@@ -247,6 +247,34 @@ class TransitionService {
     });
   }
 
+  /// 补挂 / 更换项目（actions.md attach-project）：只改 parentID，kind / status 不动。
+  /// projectID 为空 = 脱离项目成为独立行动；目标必须是存活项目。
+  Future<TaskItem> moveToProject(String id, String? projectID) async {
+    await db.ensureReady();
+    return db.transaction(() async {
+      final item = await _reload(id);
+      if (item.status != Status.active || item.kind == Kind.project) {
+        throw StateError(
+          'moveToProject only for active non-project items, '
+          'got ${item.kind}/${item.status}',
+        );
+      }
+      if (projectID != null) {
+        final project = await _reload(projectID);
+        if (project.kind != Kind.project ||
+            project.status == Status.trashed ||
+            project.status == Status.archived) {
+          throw StateError(
+            'moveToProject target is not a live project: $projectID '
+            '(${project.kind}/${project.status})',
+          );
+        }
+      }
+      await _patch(id, parentID: Value(projectID));
+      return _reload(id);
+    });
+  }
+
   /// 恢复：archived → 原盒子原挂载（kind/parentID 归档期间不动，原路回 active）。
   Future<TaskItem> restore(String id) async {
     await db.ensureReady();
