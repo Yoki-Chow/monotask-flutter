@@ -8,6 +8,7 @@ import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/format.dart';
 import '../shared/tag_picker.dart';
+import '../shell/shell_scope.dart';
 
 /// 右栏详情：展示选中条目全字段，并承载状态迁移操作。
 /// 全局第二条删除路径（编辑详情页删除）在此（schema.md / boxes.md）。
@@ -45,11 +46,17 @@ class _DetailPaneState extends State<DetailPane> {
     await op();
   }
 
-  /// 垃圾箱迁移（删除路径二）：详情以右侧 sheet 承载后，
-  /// 删除即关闭 sheet，避免屏障挡住背后的列表操作。
+  /// 垃圾箱迁移（删除路径二）：壳层内联面板承载时收起面板；
+  /// sheet 承载（安卓原型）时 pop 掉 sheet，避免屏障挡住背后的列表操作。
   Future<void> _trashAndClose(TaskItem item) async {
-    final nav = Navigator.of(context, rootNavigator: true);
     await _ts.trash(item.id);
+    if (!mounted) return;
+    final scope = ShellScope.maybeOf(context);
+    if (scope != null) {
+      scope.closeDetail();
+      return;
+    }
+    final nav = Navigator.of(context, rootNavigator: true);
     if (nav.canPop()) nav.pop();
   }
 

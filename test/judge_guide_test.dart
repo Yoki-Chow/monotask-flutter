@@ -47,6 +47,10 @@ void main() {
   }
 
   Future<void> pumpApp(WidgetTester tester) async {
+    // 设计稿基准画布 1440x900：侧栏展开、详情面板可用。
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
     await settle(tester);
   }

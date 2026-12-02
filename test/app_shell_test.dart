@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/shell/shell_scope.dart';
+import 'package:monotask/ui/tokens.dart';
 
-/// 壳层结构回归：
-/// - 自绘标题栏占满全窗口宽，窗口控制三键在顶栏右侧（不挤在侧栏顶部）；
-/// - 侧栏折叠为纯图标（64px）后，标题栏与三键原样保留，折叠开关可往返。
+/// 壳层回归（design/pages/01-行动 页 + 行动-折叠边栏 + 14-响应式）：
+/// - 标题栏 40 高占满窗口宽，logo + Mono Task，窗口三键 32 宽贴右缘；
+/// - 侧栏 244 展开 / 64 折叠，四个主项带计数、设置在底部、标签两级分组；
+/// - 路由：侧栏入口 enter，Ctrl+F 进搜索，Esc 退一级；
+/// - 详情面板 240 按需出现，Esc 收起；≤1200 自动折叠且不显示详情。
 void main() {
   late AppDatabase db;
 
@@ -13,45 +18,116 @@ void main() {
     db = AppDatabase.memory();
   });
 
-  Future<void> closeDb() async {
-    try {
-      await db.close();
-    } catch (_) {}
+  tearDown(() async {
+    db.close().catchError((_) {}).ignore();
+  });
+
+  Future<void> setSurface(WidgetTester tester, Size size) async {
+    tester.view.physicalSize = size;
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
   }
 
-  Future<void> pumpApp(WidgetTester tester) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Size size = const Size(1440, 900),
+  }) async {
+    await setSurface(tester, size);
     await tester.pumpWidget(
       MonotaskApp(db: db, themeMode: ValueNotifier(ThemeMode.light)),
     );
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('窗口控制三键位于全宽顶栏右侧，不落在侧栏宽度内', (tester) async {
+  ShellScope scopeOf(WidgetTester tester) =>
+      ShellScope.of(tester.element(find.byKey(const Key('route-collect'))));
+
+  /// 收尾：先卸载整棵 App（切断 drift stream 的活跃订阅），再推一帧清掉挂起的微任务。
+  /// 否则 fake async 下 db.close() 可能永等（见 full_ui_test 的 closeDb 注释）。
+  Future<void> finish(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
+  }
+
+  testWidgets('标题栏：40 高全宽，logo + Mono Task，窗口三键 32 宽贴右缘', (tester) async {
     await pumpApp(tester);
 
-    // 顶栏占满窗口宽（默认测试面 800 逻辑像素）。
-    final titlebarRect = tester.getRect(find.byKey(const Key('titlebar')));
-    expect(titlebarRect.width, 800, reason: '标题栏应为全窗口宽');
-    expect(titlebarRect.top, 0, reason: '标题栏应贴窗口顶');
+    final bar = tester.getRect(find.byKey(const Key('titlebar')));
+    expect(bar.height, AppTokens.titleBarHeight);
+    expect(bar.width, 1440);
+    expect(find.text('Mono Task'), findsOneWidget);
 
-    // 三键都在侧栏（展开 220px）右边界之外，靠窗口右缘排布。
-    final minimizeLeft = tester.getRect(find.byKey(const Key('titlebar-minimize'))).left;
-    final closeRect = tester.getRect(find.byKey(const Key('titlebar-close')));
-    expect(minimizeLeft, greaterThan(220), reason: '窗口键不应缩在侧栏顶部');
-    expect(closeRect.right, closeTo(800, 1.0), reason: '关闭键应贴窗口右缘');
-
-    await closeDb();
+    final minimize = tester.getRect(find.byKey(const Key('titlebar-minimize')));
+    final close = tester.getRect(find.byKey(const Key('titlebar-close')));
+    expect(minimize.width, 32);
+    expect(close.right, 1440);
+    expect(close.left - minimize.right, 32, reason: '三键紧邻无间隔');
+    await finish(tester);
   });
 
-  testWidgets('侧栏折叠为纯图标后，标题栏与窗口键原样保留；可再展开', (tester) async {
+  testWidgets('侧栏展开 244：四个主项带计数，设置在底部，标签分区可见', (tester) async {
     await pumpApp(tester);
 
-    await tester.tap(find.byKey(const Key('titlebar-collapse')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    final rail = tester.getRect(find.byKey(const Key('nav-rail')));
+    expect(rail.width, AppTokens.sidebarWidth);
+    expect(rail.top, AppTokens.titleBarHeight);
 
-    // 折叠态：侧栏纯图标（标签文本不渲染），宽度收窄。
-    final railRect = tester.getRect(find.byKey(const Key('nav-rail')));
-    expect(railRect.width, 64, reason: '折叠态侧栏应为 64px 纯图标');
+    for (var i = 0; i < 4; i++) {
+      expect(find.byKey(Key('nav-item-$i')), findsOneWidget);
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('行动'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('项目'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('收集'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('沉淀'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('标签 · 两级分组'), findsOneWidget);
+    expect(find.text('清单视图'), findsNothing, reason: '无清单视图时整个分区隐藏');
+
+    final settings = tester.getRect(find.byKey(const Key('nav-item-4')));
+    expect(settings.bottom, lessThanOrEqualTo(900 - 16));
+    expect(find.text('设置'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('侧栏项高 38、节距 42', (tester) async {
+    await pumpApp(tester);
+    final first = tester.getRect(find.byKey(const Key('nav-item-0')));
+    final second = tester.getRect(find.byKey(const Key('nav-item-1')));
+    expect(first.height, AppTokens.sidebarItemHeight);
+    expect(second.top - first.top, AppTokens.sidebarItemPitch);
+    await finish(tester);
+  });
+
+  testWidgets('点击侧栏底部开关折叠为 64 纯图标；Ctrl+B 再展开', (tester) async {
+    await pumpApp(tester);
+
+    await tester.tap(find.byKey(const Key('sidebar-collapse')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(tester.getSize(find.byKey(const Key('nav-rail'))).width, 64);
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-rail')),
@@ -60,24 +136,110 @@ void main() {
       findsNothing,
       reason: '折叠态不渲染导航标签文本',
     );
-
-    // 核心回归点：折叠只影响侧栏，标题栏与窗口键不受影响。
-    expect(find.byKey(const Key('titlebar-collapse')), findsOneWidget);
-    expect(find.byKey(const Key('titlebar-minimize')), findsOneWidget);
-    expect(find.byKey(const Key('titlebar-maximize')), findsOneWidget);
-    expect(find.byKey(const Key('titlebar-close')), findsOneWidget);
-
-    // 再点还原展开。
-    await tester.tap(find.byKey(const Key('titlebar-collapse')));
-    await tester.pumpAndSettle(const Duration(milliseconds: 300));
     expect(
-      find.descendant(
-        of: find.byKey(const Key('nav-rail')),
-        matching: find.text('行动'),
-      ),
+      find.byKey(const Key('titlebar-close')),
       findsOneWidget,
+      reason: '折叠不影响标题栏',
     );
 
-    await closeDb();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(
+      tester.getSize(find.byKey(const Key('nav-rail'))).width,
+      AppTokens.sidebarWidth,
+    );
+    expect(find.text('项目'), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('路由：侧栏五个入口各到对应页面，默认落在收集', (tester) async {
+    await pumpApp(tester);
+    expect(
+      find.byKey(const Key('route-collect')),
+      findsOneWidget,
+      reason: '默认入口是收集',
+    );
+
+    final expected = {
+      0: 'route-actions',
+      1: 'route-projects',
+      2: 'route-collect',
+      3: 'route-boxes',
+      4: 'route-settings',
+    };
+    for (final entry in expected.entries) {
+      await tester.tap(find.byKey(Key('nav-item-${entry.key}')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(Key(entry.value)), findsOneWidget);
+    }
+    expect(
+      find.byKey(const Key('route-actions')),
+      findsNothing,
+      reason: '入口页替换栈底，不叠加',
+    );
+    await finish(tester);
+  });
+
+  testWidgets('Ctrl+F 进搜索页，Esc 退回入口页', (tester) async {
+    await pumpApp(tester);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('route-search')), findsOneWidget);
+    expect(find.text('搜索'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('route-search')), findsNothing);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    await finish(tester);
+  });
+
+  testWidgets('详情面板：打开后 240 宽出现，Esc 收起', (tester) async {
+    await pumpApp(tester);
+    expect(find.byKey(const Key('detail-panel')), findsNothing);
+
+    scopeOf(tester).openDetail('no-such-item');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    final panel = tester.getRect(find.byKey(const Key('detail-panel')));
+    expect(panel.width, AppTokens.detailPanelWidth);
+    expect(panel.right, 1440, reason: '面板贴窗口右缘');
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('detail-panel')), findsNothing);
+    await finish(tester);
+  });
+
+  testWidgets('断点：1024 宽自动折叠侧栏且不显示详情；800 宽进入 minimal；1440 恢复', (tester) async {
+    await pumpApp(tester, size: const Size(1024, 700));
+    expect(scopeOf(tester).layout, ShellLayout.compact);
+    expect(tester.getSize(find.byKey(const Key('nav-rail'))).width, 64);
+    scopeOf(tester).openDetail('x');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('detail-panel')),
+      findsNothing,
+      reason: 'compact 下详情面板收起',
+    );
+
+    tester.view.physicalSize = const Size(800, 560);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpAndSettle();
+    expect(scopeOf(tester).layout, ShellLayout.minimal);
+
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(scopeOf(tester).layout, ShellLayout.wide);
+    expect(
+      tester.getSize(find.byKey(const Key('nav-rail'))).width,
+      AppTokens.sidebarWidth,
+    );
+    await finish(tester);
   });
 }

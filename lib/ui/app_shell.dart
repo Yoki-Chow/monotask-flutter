@@ -1,27 +1,29 @@
-import 'dart:io' show Directory, Platform;
+import 'dart:io' show Directory;
 
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
-import 'package:window_manager/window_manager.dart';
 
 import '../db/app_database.dart';
 import 'actions/actions_page.dart';
 import 'boxes/boxes_page.dart';
 import 'collect/collect_page.dart';
-import 'detail/detail_pane.dart';
 import 'projects/projects_page.dart';
 import 'settings/settings_page.dart';
+import 'shell/app_router.dart';
+import 'shell/detail_panel.dart';
+import 'shell/saved_views.dart';
+import 'shell/shell_scope.dart';
+import 'shell/sidebar.dart';
+import 'shell/title_bar.dart';
+import 'tokens.dart';
 
-/// 是否运行在有窗口概念的平台（Windows 桌面）。
-/// window_manager 相关操作与自绘标题栏仅在此为 true 时生效。
-final bool isWindowPlatform = Platform.isWindows;
-
-/// 侧栏工作台壳（DECISIONS.md 2026-11-09 决策，2026-11-13 UI 打磨 + 无边框窗口）：
-/// 顶部自绘标题栏占满全窗口宽（左折叠开关+「monotask」拖动区，右窗口控制三键），
-/// 其下为 左导航（可折叠）｜ 中列表 ｜ 详情走右侧 ShadSheet（不再常驻 300px）。
-/// 判断 / 回顾等沉浸流程占用中列；底栏五 Tab 契约在侧栏形态下保持同序：
-/// 行动 / 项目 / 收集 / 沉淀 / 设置。
+/// 侧栏工作台壳（DECISIONS.md 2026-11-09 决策，2026-12-02 按 design/pages/ 重构）：
+/// 顶部 40px 标题栏（logo + 窗口三键）｜ 左侧栏 244 / 折叠 64 ｜ 内容区 ｜ 右侧按需详情面板 240。
+/// 导航走 [AppRouter]：侧栏入口 enter，流程页 push（判断 / 引导 / 回收站 / 回顾 / 归档 / 搜索）。
+/// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级、Ctrl+F 全局搜索。
+/// 断点（14-响应式）：≤1200 侧栏自动折叠且详情面板收起；≤900 头部精简。
 class AppShell extends StatefulWidget {
   final AppDatabase db;
   final ValueNotifier<ThemeMode> themeMode;
@@ -45,309 +47,225 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
-  /// 默认落在「收集」：GTD 的第一站（index 对应 _destinations 顺序）。
-  int _selected = 2;
-  bool _collapsed = false;
-  final _selectedItemId = ValueNotifier<String?>(null);
+  /// 默认落在「收集」：GTD 的第一站（与重构前一致）。
+  final _router = AppRouter();
+  late SavedViewsStore _savedViews;
 
-  /// 折叠态宽度：纯图标导航（12 留白 + 40 图标 + 12 留白）。
-  /// 窗口控制按钮在顶部全宽标题栏，不占侧栏宽度。
-  static const _collapsedWidth = 64.0;
+  /// 用户手动折叠 / 展开的结果；null = 跟随断点自动值。断点切换时重置。
+  bool? _userCollapsed;
+  ShellLayout? _lastLayout;
 
-  static const _destinations = [
-    (label: '行动', icon: LucideIcons.circleCheck),
-    (label: '项目', icon: LucideIcons.folder),
-    (label: '收集', icon: LucideIcons.inbox),
-    (label: '沉淀', icon: LucideIcons.archive),
-    (label: '设置', icon: LucideIcons.settings),
-  ];
+  final _detailItemId = ValueNotifier<String?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    _savedViews = SavedViewsStore(widget.db);
+    _savedViews.load();
+  }
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.db != widget.db) {
+      _savedViews.dispose();
+      _savedViews = SavedViewsStore(widget.db)..load();
+    }
+  }
 
   @override
   void dispose() {
-    _selectedItemId.dispose();
+    _detailItemId.dispose();
+    _router.dispose();
+    _savedViews.dispose();
     super.dispose();
   }
 
-  void _openDetail(String id) {
-    _selectedItemId.value = id;
-    _openRightSheet(id);
+  /// 折叠开关（侧栏左下角按钮 / Ctrl+B）：翻转当前有效状态；断点自动值作起点。
+  void _toggleCollapsed() {
+    final auto = _lastLayout != ShellLayout.wide;
+    setState(() => _userCollapsed = !(_userCollapsed ?? auto));
   }
 
-  void _openRightSheet(String id) {
-    showShadSheet(
-      context: context,
-      side: ShadSheetSide.right,
-      builder: (sheetContext) => ShadSheet(
-        // 空标题不可省：shadcn sheet 无标题时不渲染关闭按钮（测试依赖其 key）。
-        title: const SizedBox.shrink(),
-        constraints: const BoxConstraints(maxWidth: 340),
-        // 0.58.0 默认 close icon 无 key，测试无法定位；显式传入并挂 key。
-        closeIcon: ShadIconButton.ghost(
-          key: const Key('shad_sheet_close_icon'),
-          icon: const Icon(LucideIcons.x, size: 16),
-          width: 20,
-          height: 20,
-          padding: EdgeInsets.zero,
-          onPressed: () => Navigator.of(sheetContext).pop(),
-        ),
-        // side 由 showShadSheet(side: right) 注入（0.58.0 构造函数不收 side）。
-        child: DetailPane(db: widget.db, itemId: _selectedItemId),
-      ),
-    );
+  void _openDetail(String id) {
+    _detailItemId.value = id;
+  }
+
+  void _closeDetail() {
+    _detailItemId.value = null;
+  }
+
+  void _onEscape() {
+    if (_detailItemId.value != null) {
+      _closeDetail();
+    } else {
+      _router.back();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
-    return ColoredBox(
-      color: theme.colorScheme.background,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          // 全窗口宽自绘标题栏：左折叠开关 +「monotask」拖动区，右窗口控制三键。
-          // 隐藏了 Windows 原生标题栏，拖动/最大化/关闭需自绘。
-          ColoredBox(
-            color: theme.colorScheme.card,
-            child: _TitleBar(
-              key: const Key('titlebar'),
-              onToggleCollapsed: () => setState(() => _collapsed = !_collapsed),
-            ),
-          ),
-          ShadSeparator.horizontal(
-            margin: EdgeInsets.zero,
-            color: theme.colorScheme.border,
-          ),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  curve: Curves.easeOutCubic,
-                  width: _collapsed ? _collapsedWidth : 220,
-                  child: _navRail(key: const Key('nav-rail')),
-                ),
-                ShadSeparator.vertical(
-                  margin: EdgeInsets.zero,
-                  color: theme.colorScheme.border,
-                ),
-                Expanded(child: _middleColumn()),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _navRail({Key? key}) {
-    final theme = ShadTheme.of(context);
-    return ColoredBox(
-      key: key,
-      color: theme.colorScheme.card,
-      child: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          for (final (i, dest) in _destinations.indexed)
-            _NavItem(
-              key: Key('nav-item-$i'),
-              icon: dest.icon,
-              label: dest.label,
-              selected: i == _selected,
-              onTap: () => setState(() => _selected = i),
-              trailing: dest.label == '收集' ? _inboxBadge() : null,
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _inboxBadge() {
-    return StreamBuilder<List<TaskItem>>(
-      stream: widget.db.watchInbox(),
-      builder: (context, snapshot) {
-        final count = snapshot.data?.length ?? 0;
-        return ShadBadge.secondary(child: Text('$count'));
+    final colors = theme.colorScheme;
+    // CallbackShortcuts 必须是获焦节点的祖先：按键事件沿焦点链向上冒泡。
+    // 内层 Focus(autofocus) 在没有控件获焦时持有焦点，空焦点态也能响应快捷键。
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyB, control: true):
+            _toggleCollapsed,
+        const SingleActivator(LogicalKeyboardKey.escape): _onEscape,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true): () =>
+            _router.push(AppRoute.search),
       },
+      child: Focus(
+        autofocus: true,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final layout = shellLayoutForWidth(constraints.maxWidth);
+            if (layout != _lastLayout) {
+              _lastLayout = layout;
+              _userCollapsed = null;
+              if (layout != ShellLayout.wide && _detailItemId.value != null) {
+                // 构建期不能改通知器，推到本帧之后收起详情。
+                WidgetsBinding.instance.addPostFrameCallback(
+                  (_) => _closeDetail(),
+                );
+              }
+            }
+            final collapsed = _userCollapsed ?? (layout != ShellLayout.wide);
+            return ShellScope(
+              router: _router,
+              layout: layout,
+              sidebarCollapsed: collapsed,
+              toggleSidebar: _toggleCollapsed,
+              detailItemId: _detailItemId,
+              openDetail: layout == ShellLayout.wide ? _openDetail : (_) {},
+              closeDetail: _closeDetail,
+              child: ColoredBox(
+                color: colors.background,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    ColoredBox(
+                      color: colors.custom['surfaceLow']!,
+                      child: const TitleBar(),
+                    ),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Sidebar(
+                            db: widget.db,
+                            savedViews: _savedViews,
+                            router: _router,
+                            collapsed: collapsed,
+                            onToggleCollapsed: _toggleCollapsed,
+                          ),
+                          ColoredBox(
+                            color: colors.border,
+                            child: const SizedBox(width: 1),
+                          ),
+                          Expanded(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: ListenableBuilder(
+                                    listenable: _router,
+                                    builder: (context, _) => _content(),
+                                  ),
+                                ),
+                                if (layout == ShellLayout.wide)
+                                  DetailPanel(
+                                    db: widget.db,
+                                    itemId: _detailItemId,
+                                    onClose: _closeDetail,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
-  Widget _middleColumn() {
-    return switch (_selected) {
-      0 => ActionsPage(db: widget.db, onOpenDetail: _openDetail),
-      1 => ProjectsPage(db: widget.db, onOpenDetail: _openDetail),
-      2 => CollectPage(db: widget.db, onOpenDetail: _openDetail),
-      3 => BoxesPage(db: widget.db, onOpenDetail: _openDetail),
-      _ => SettingsPage(
+  Widget _content() {
+    final route = _router.current;
+    return switch (route) {
+      AppRoute.actions => _route(
+        route,
+        ActionsPage(db: widget.db, onOpenDetail: _openDetail),
+      ),
+      AppRoute.projects => _route(
+        route,
+        ProjectsPage(db: widget.db, onOpenDetail: _openDetail),
+      ),
+      AppRoute.collect => _route(
+        route,
+        CollectPage(db: widget.db, onOpenDetail: _openDetail),
+      ),
+      AppRoute.boxes => _route(
+        route,
+        BoxesPage(db: widget.db, onOpenDetail: _openDetail),
+      ),
+      AppRoute.settings => _route(
+        route,
+        SettingsPage(
           db: widget.db,
           themeMode: widget.themeMode,
           pickDirectory: widget.pickDirectory,
           runExport: widget.runExport,
         ),
+      ),
+      // 流程页在 PR5（判断）/ PR6（引导）/ PR8（回收站）/ PR9（回顾、归档）/ PR10（搜索）填充。
+      _ => _route(route, _RouteStub(route: route)),
     };
   }
+
+  static Widget _route(AppRoute route, Widget child) =>
+      KeyedSubtree(key: Key(routeKey(route)), child: child);
 }
 
-class _NavItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget? trailing;
+/// 尚未实现的流程页占位：只保证路由可达与页面标识，不承载功能。
+class _RouteStub extends StatelessWidget {
+  final AppRoute route;
+  const _RouteStub({required this.route});
 
-  const _NavItem({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.trailing,
-  });
-
-  // 宽度阈值：≥96px 显示文字态，<96px 纯图标态。跟随 AnimatedContainer 的
-  // 逐帧宽度切换变体（折叠 64 / 展开 220），过渡帧不产生溢出。
-  static const _labelThreshold = 96.0;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: LayoutBuilder(builder: (context, constraints) {
-        final wide = constraints.maxWidth >= _labelThreshold;
-        final selectedChild = ShadButton.secondary(
-          width: wide ? double.infinity : 40,
-          height: 40,
-          padding: wide ? null : EdgeInsets.zero,
-          mainAxisAlignment: wide ? MainAxisAlignment.start : MainAxisAlignment.center,
-          leading: wide ? Icon(icon, size: 16) : null,
-          trailing: wide ? trailing : null,
-          onPressed: onTap,
-          child: wide
-              ? Flexible(
-                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                )
-              : Icon(icon, size: 18),
-        );
-        if (selected) return selectedChild;
-        return ShadButton.ghost(
-          width: wide ? double.infinity : 40,
-          height: 40,
-          padding: wide ? null : EdgeInsets.zero,
-          mainAxisAlignment: wide ? MainAxisAlignment.start : MainAxisAlignment.center,
-          leading: wide ? Icon(icon, size: 16) : null,
-          trailing: wide ? trailing : null,
-          onPressed: onTap,
-          child: wide
-              ? Flexible(
-                  child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                )
-              : Icon(icon, size: 18),
-        );
-      }),
-    );
-  }
-}
-
-/// 自绘标题栏：占满全窗口宽。Windows：左侧折叠开关 +「monotask」拖动区（双击
-/// 最大化/还原），右侧窗口控制按钮。非 Windows：无窗口控制，只有折叠开关行。
-class _TitleBar extends StatelessWidget {
-  final VoidCallback? onToggleCollapsed;
-
-  const _TitleBar({super.key, this.onToggleCollapsed});
+  static const _titles = {
+    AppRoute.judge: '判断',
+    AppRoute.judgeGuide: '判断引导',
+    AppRoute.trash: '回收站',
+    AppRoute.review: '回顾',
+    AppRoute.archive: '归档',
+    AppRoute.search: '搜索',
+  };
 
   @override
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
-    final toggle = ShadIconButton.ghost(
-      key: const Key('titlebar-collapse'),
-      width: 32,
-      height: 32,
-      icon: Icon(LucideIcons.panelLeftClose,
-          size: 18, color: theme.colorScheme.mutedForeground),
-      onPressed: onToggleCollapsed,
-    );
-    if (!isWindowPlatform) {
-      return SizedBox(height: 40, child: Align(alignment: Alignment.centerLeft, child: toggle));
-    }
-    return SizedBox(
-      height: 40,
-      child: Row(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        AppTokens.pagePaddingHorizontal,
+        AppTokens.pagePaddingTop,
+        AppTokens.pagePaddingHorizontal,
+        0,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          toggle,
-          Expanded(
-            child: GestureDetector(
-              onPanStart: (_) => windowManager.startDragging(),
-              onDoubleTap: () async {
-                if (await windowManager.isMaximized()) {
-                  windowManager.unmaximize();
-                } else {
-                  windowManager.maximize();
-                }
-              },
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.only(left: 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('monotask', style: theme.textTheme.h4),
-                ),
-              ),
-            ),
-          ),
-          const _WindowButton(
-              key: Key('titlebar-minimize'),
-              icon: LucideIcons.minus,
-              action: _WindowAction.minimize),
-          const _WindowButton(
-              key: Key('titlebar-maximize'),
-              icon: LucideIcons.square,
-              action: _WindowAction.maximize),
-          const _WindowButton(
-              key: Key('titlebar-close'),
-              icon: LucideIcons.x,
-              action: _WindowAction.close),
+          Text(_titles[route] ?? route.name, style: theme.textTheme.h1),
+          const SizedBox(height: AppTokens.space2),
+          Text('此页面在后续 MR 实现', style: theme.textTheme.muted),
         ],
       ),
     );
-  }
-}
-
-enum _WindowAction { minimize, maximize, close }
-
-/// 窗口控制按钮：hover 高亮，关闭按钮 hover 泛红（Windows 惯例）。
-class _WindowButton extends StatelessWidget {
-  final IconData icon;
-  final _WindowAction action;
-
-  const _WindowButton({super.key, required this.icon, required this.action});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    return SizedBox(
-      width: 40,
-      height: 40,
-      child: ShadIconButton.ghost(
-        width: 40,
-        height: 40,
-        icon: Icon(icon, size: 14, color: theme.colorScheme.mutedForeground),
-        hoverBackgroundColor: action == _WindowAction.close
-            ? const Color(0xFFE81123)
-            : theme.colorScheme.accent,
-        onPressed: () => switch (action) {
-          _WindowAction.minimize => windowManager.minimize(),
-          _WindowAction.maximize => _toggleMaximize(),
-          _WindowAction.close => windowManager.close(), // SetQuitOnClose(true)，即退出应用
-        },
-      ),
-    );
-  }
-
-  Future<void> _toggleMaximize() async {
-    if (await windowManager.isMaximized()) {
-      await windowManager.unmaximize();
-    } else {
-      await windowManager.maximize();
-    }
   }
 }

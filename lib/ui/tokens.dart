@@ -49,9 +49,9 @@ abstract final class AppTokens {
   /// 二级项高 / 节距：88,300 140x32，300→334。
   static const double sidebarSubItemHeight = 32;
   static const double sidebarSubItemPitch = 34;
-  /// 窗口控制键：1384,42 32x28，三键紧贴窗口右缘。
-  static const double windowButtonWidth = 40;
-  static const double windowButtonHeight = 40;
+  /// 窗口控制键：1384,42 32x28，三键紧贴窗口右缘（命中区拉满标题栏高）。
+  static const double windowButtonWidth = 32;
+  static const double windowButtonHeight = 28;
 
   // ---- 内容区 ----
   /// 四边留白 32（13-交互状态）。上边距取标题 y=100 减标题栏底 76 = 24。

@@ -49,9 +49,13 @@ void main() {
   Future<void> pinOrder(List<String> titlesOldestFirst) async {
     final base = DateTime.now().millisecondsSinceEpoch;
     for (final (i, title) in titlesOldestFirst.indexed) {
-      await (db.update(db.taskItems)..where((t) => t.title.equals(title)))
-          .write(TaskItemsCompanion(
-              updatedAt: Value(base - (titlesOldestFirst.length - 1 - i) * 1000)));
+      await (db.update(
+        db.taskItems,
+      )..where((t) => t.title.equals(title))).write(
+        TaskItemsCompanion(
+          updatedAt: Value(base - (titlesOldestFirst.length - 1 - i) * 1000),
+        ),
+      );
     }
   }
 
@@ -63,6 +67,10 @@ void main() {
   }
 
   Future<void> pumpApp(WidgetTester tester) async {
+    // 设计稿基准画布 1440x900：侧栏展开、详情面板可用（≤1200 会自动折叠并收起详情）。
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
     await settle(tester);
   }
@@ -78,6 +86,10 @@ void main() {
     await tester.tap(find.byKey(Key('nav-item-$idx')));
     await settle(tester);
   }
+
+  /// 侧栏也渲染标签名（#组 / 子标签），页面内按文字定位时限定在路由根节点下。
+  Finder inRoute(String route, Finder finder) =>
+      find.descendant(of: find.byKey(Key('route-$route')), matching: finder);
 
   testWidgets('判断主环：五选归类分流到对应盒子，跳过留收件箱，撤回回队首', (tester) async {
     await db.captureInboxItem(title: '去行动');
@@ -114,8 +126,7 @@ void main() {
     expect(find.text('去回收站'), findsOneWidget, reason: '跳过的不归类');
 
     await go(tester, '行动');
-    expect(find.text('行动列表是空的'), findsOneWidget,
-        reason: '去行动进的是垃圾箱，行动页应空');
+    expect(find.text('行动列表是空的'), findsOneWidget, reason: '去行动进的是垃圾箱，行动页应空');
     await tester.tap(find.text('等待中'));
     await settle(tester);
     expect(find.text('去等待'), findsOneWidget);
@@ -131,8 +142,11 @@ void main() {
     expect(find.byKey(const Key('judgeCard')), findsOneWidget);
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await settle(tester);
-    expect(find.byKey(const Key('judgeCard')), findsNothing,
-        reason: '单张队列处理完自动退出');
+    expect(
+      find.byKey(const Key('judgeCard')),
+      findsNothing,
+      reason: '单张队列处理完自动退出',
+    );
     await go(tester, '行动');
     expect(find.text('去回收站'), findsOneWidget, reason: '归类行动最终落在行动页');
     await closeDb(tester);
@@ -167,9 +181,9 @@ void main() {
   testWidgets('详情页删除（删除路径二）+ 回收站恢复', (tester) async {
     final item = await db.createItem(kind: Kind.someday, title: '学吉他');
     Finder inList(String listKey) => find.descendant(
-          of: find.byKey(Key(listKey)),
-          matching: find.text('学吉他'),
-        );
+      of: find.byKey(Key(listKey)),
+      matching: find.text('学吉他'),
+    );
 
     await pumpApp(tester);
     await go(tester, '沉淀');
@@ -223,15 +237,15 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('projectChildren')), findsOneWidget);
     expect(find.text('量尺寸'), findsOneWidget);
-    final project = (await db.searchItems('装修'))
-        .singleWhere((p) => p.kind == Kind.project);
+    final project = (await db.searchItems(
+      '装修',
+    )).singleWhere((p) => p.kind == Kind.project);
     final child = (await db.searchItems('量尺寸')).single;
     expect(child.parentID, project.id, reason: '子行动挂载指向项目');
 
     await tester.tap(find.byKey(const Key('demoteProject')));
     await settle(tester);
-    expect(find.text('还没有项目'), findsOneWidget,
-        reason: '唯一项目降级后回列表且为空态');
+    expect(find.text('还没有项目'), findsOneWidget, reason: '唯一项目降级后回列表且为空态');
 
     final demotedChild = await db.taskItemById(child.id);
     expect(demotedChild!.parentID, isNull, reason: '项目回炉子行动脱离挂载');
@@ -272,7 +286,9 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判断卡打标签：多选确认落库、模糊搜索命中、跳过与非行动目标不保留（tags.md 判据 1/2）', (tester) async {
+  testWidgets('判断卡打标签：多选确认落库、模糊搜索命中、跳过与非行动目标不保留（tags.md 判据 1/2）', (
+    tester,
+  ) async {
     final tagSvc = TagService(db);
     final home = await tagSvc.createTag(name: '在家中');
     final energy = await tagSvc.createTag(name: '精力充沛时');
@@ -292,8 +308,16 @@ void main() {
     await settle(tester);
     await tester.enterText(find.byKey(const Key('tagPickerSearch')), '家');
     await tester.pump();
-    expect(find.byKey(Key('tagOption-${home.id}')), findsOneWidget, reason: '模糊命中 #在家中');
-    expect(find.byKey(Key('tagOption-${energy.id}')), findsNothing, reason: '「家」过滤掉 #精力充沛时');
+    expect(
+      find.byKey(Key('tagOption-${home.id}')),
+      findsOneWidget,
+      reason: '模糊命中 #在家中',
+    );
+    expect(
+      find.byKey(Key('tagOption-${energy.id}')),
+      findsNothing,
+      reason: '「家」过滤掉 #精力充沛时',
+    );
 
     // 清空搜索后两个都可见，多选两个并确认
     await tester.enterText(find.byKey(const Key('tagPickerSearch')), '');
@@ -305,7 +329,11 @@ void main() {
     await tester.tap(find.byKey(const Key('tagPickerConfirm')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
-    expect(find.byKey(Key('tagOption-${home.id}')), findsNothing, reason: '确认关闭选择器');
+    expect(
+      find.byKey(Key('tagOption-${home.id}')),
+      findsNothing,
+      reason: '确认关闭选择器',
+    );
 
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await settle(tester);
@@ -313,7 +341,11 @@ void main() {
     // 第二张（去等待的）：上一张的选择不带到本张；选了标签但归类等待 → 不落库
     await tester.tap(find.byKey(const Key('judgeTagsToggle')));
     await settle(tester);
-    expect(find.byKey(Key('pickedTag-${home.id}')), findsNothing, reason: '跳转下一张后选择清空');
+    expect(
+      find.byKey(Key('pickedTag-${home.id}')),
+      findsNothing,
+      reason: '跳转下一张后选择清空',
+    );
     await tester.tap(find.byKey(Key('tagOption-${home.id}')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('tagPickerConfirm')));
@@ -332,7 +364,11 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('judgeSkip')));
     await settle(tester);
-    expect(find.byKey(const Key('judgeCard')), findsNothing, reason: '最后一张跳过后队列结束');
+    expect(
+      find.byKey(const Key('judgeCard')),
+      findsNothing,
+      reason: '最后一张跳过后队列结束',
+    );
 
     final byTitle = await db.searchItems('的');
     final action = byTitle.singleWhere((i) => i.title == '去行动的');
@@ -370,8 +406,11 @@ void main() {
     await tester.tap(find.byKey(const Key('judgeToAction')));
     await settle(tester);
 
-    expect(find.byKey(const Key('judgeCard')), findsNothing,
-        reason: '标签挂载抛错不阻断过卡，单张队列正常退出');
+    expect(
+      find.byKey(const Key('judgeCard')),
+      findsNothing,
+      reason: '标签挂载抛错不阻断过卡，单张队列正常退出',
+    );
     final item = (await db.searchItems('带失效标签的卡')).single;
     expect(item.kind, Kind.action, reason: '归类已成功落库');
     expect(await db.tagsForItem(item.id), isEmpty, reason: '失效标签不挂载');
@@ -390,7 +429,11 @@ void main() {
     await tester.tap(find.text('浇花'));
     // 详情改为右侧 sheet 滑入：等滑入动画走完再操作详情内控件。
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('detailTags')), findsOneWidget, reason: '行动详情有标签区');
+    expect(
+      find.byKey(const Key('detailTags')),
+      findsOneWidget,
+      reason: '行动详情有标签区',
+    );
 
     // 挂 #工作/深排
     await tester.tap(find.byKey(const Key('detailTagsEdit')));
@@ -426,11 +469,17 @@ void main() {
     await go(tester, '收集');
     await tester.tap(find.text('想学陶艺'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('detailTags')), findsNothing, reason: '收件不承载标签');
+    expect(
+      find.byKey(const Key('detailTags')),
+      findsNothing,
+      reason: '收件不承载标签',
+    );
     await closeDb(tester);
   });
 
-  testWidgets('标签筛选：组 = 挂组 ∪ 挂子标签 ∪ 挂标签项目的子行动（tags.md 判据 3/4、actions 判据 6）', (tester) async {
+  testWidgets('标签筛选：组 = 挂组 ∪ 挂子标签 ∪ 挂标签项目的子行动（tags.md 判据 3/4、actions 判据 6）', (
+    tester,
+  ) async {
     final tagSvc = TagService(db);
     final work = await tagSvc.createTag(name: '工作', isGroup: true);
     final deep = await tagSvc.createTag(name: '深排', parentID: work.id);
@@ -445,7 +494,11 @@ void main() {
     // 项目即标签：项目挂组，子行动本身未挂（DECISIONS.md 2026-11-09）
     final project = await db.createItem(kind: Kind.project, title: '写书项目');
     await tagSvc.attachTags(project.id, [work.id]);
-    await db.createItem(kind: Kind.action, title: '写书子行动', parentID: project.id);
+    await db.createItem(
+      kind: Kind.action,
+      title: '写书子行动',
+      parentID: project.id,
+    );
 
     await pumpApp(tester);
     await go(tester, '行动');
@@ -475,11 +528,19 @@ void main() {
     await pumpApp(tester);
     await go(tester, '行动');
     await settle(tester);
-    expect(find.text('#在家中'), findsOneWidget, reason: '筛选条显示旧名');
+    expect(
+      inRoute('actions', find.text('#在家中')),
+      findsOneWidget,
+      reason: '筛选条显示旧名',
+    );
 
     await tagSvc.renameTag(home.id, '宅家');
     await settle(tester);
-    expect(find.text('#宅家'), findsOneWidget, reason: '重命名后筛选条显示新名');
+    expect(
+      inRoute('actions', find.text('#宅家')),
+      findsOneWidget,
+      reason: '重命名后筛选条显示新名',
+    );
 
     await tester.tap(find.byKey(Key('tagFilter-${home.id}')));
     await settle(tester);
@@ -507,7 +568,9 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('全局搜索：类型筛选、标签筛选、结果无直接操作、点结果进详情（search.md 判据 2/3/4）', (tester) async {
+  testWidgets('全局搜索：类型筛选、标签筛选、结果无直接操作、点结果进详情（search.md 判据 2/3/4）', (
+    tester,
+  ) async {
     final tagSvc = TagService(db);
     final home = await tagSvc.createTag(name: '在家中');
     await db.captureInboxItem(title: '牛奶收件');
@@ -556,10 +619,7 @@ void main() {
     await tester.tap(find.text('牛奶行动'));
     await settle(tester);
     expect(
-      find.descendant(
-        of: find.byType(DetailPane),
-        matching: find.text('牛奶行动'),
-      ),
+      find.descendant(of: find.byType(DetailPane), matching: find.text('牛奶行动')),
       findsOneWidget,
       reason: '点结果进详情页',
     );
@@ -598,7 +658,9 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('设置：标签管理建/改/删、减压与提醒开关、立即导出含全路径标签（settings.md / tags.md）', (tester) async {
+  testWidgets('设置：标签管理建/改/删、减压与提醒开关、立即导出含全路径标签（settings.md / tags.md）', (
+    tester,
+  ) async {
     // FakeAsync 下真实异步 IO 永不完成：临时目录与清理一律用同步 IO。
     final dir = Directory.systemTemp.createTempSync('monotask-settings');
     addTearDown(() => dir.deleteSync(recursive: true));
@@ -607,28 +669,31 @@ void main() {
     final item = await db.createItem(kind: Kind.action, title: '导出样例');
     await tagSvc.attachTags(item.id, [work.id]);
 
-    await tester.pumpWidget(MonotaskApp(
-      db: db,
-      themeMode: themeMode,
-      pickDirectory: () async => dir.path,
-      // FakeAsync 下真实文件 IO 永不完成，注入同步写盘假件；
-      // 真实落盘与 frontmatter 格式由 exporter_test 覆盖。
-      runExport: (d) async {
-        final f = File(
-          '${d.path}${Platform.pathSeparator}导出样例-00000000.md',
-        );
-        f.writeAsStringSync(
-          '---\ntitle: "导出样例"\nkind: action\nstatus: active\n'
-          'tags: ["工作"]\n---\n',
-        );
-        await db.metaSet('lastExportDay', '2000-01-01');
-        await db.metaSet(
-          'lastExportAt',
-          DateTime.now().millisecondsSinceEpoch.toString(),
-        );
-        return 1;
-      },
-    ));
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MonotaskApp(
+        db: db,
+        themeMode: themeMode,
+        pickDirectory: () async => dir.path,
+        // FakeAsync 下真实文件 IO 永不完成，注入同步写盘假件；
+        // 真实落盘与 frontmatter 格式由 exporter_test 覆盖。
+        runExport: (d) async {
+          final f = File('${d.path}${Platform.pathSeparator}导出样例-00000000.md');
+          f.writeAsStringSync(
+            '---\ntitle: "导出样例"\nkind: action\nstatus: active\n'
+            'tags: ["工作"]\n---\n',
+          );
+          await db.metaSet('lastExportDay', '2000-01-01');
+          await db.metaSet(
+            'lastExportAt',
+            DateTime.now().millisecondsSinceEpoch.toString(),
+          );
+          return 1;
+        },
+      ),
+    );
     await settle(tester);
     await go(tester, '设置');
 
@@ -638,11 +703,7 @@ void main() {
       matching: find.byType(Scrollable),
     );
     Future<void> revealAndTap(Finder f) async {
-      await tester.scrollUntilVisible(
-        f,
-        250,
-        scrollable: settingsScrollable,
-      );
+      await tester.scrollUntilVisible(f, 250, scrollable: settingsScrollable);
       await tester.tap(f);
       await settle(tester);
     }
@@ -655,33 +716,40 @@ void main() {
 
     // 标签管理：已有组 #工作；新建未分组标签「宅家」
     await tester.scrollUntilVisible(
-      find.text('#工作'),
+      inRoute('settings', find.text('#工作')),
       250,
       scrollable: settingsScrollable,
     );
-    expect(find.text('#工作'), findsOneWidget);
+    expect(inRoute('settings', find.text('#工作')), findsOneWidget);
     await revealAndTap(find.byKey(const Key('newTag')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('promptInput')), '宅家');
     await tester.pump();
     await tester.tap(find.byKey(const Key('promptConfirm')));
     await settle(tester);
-    expect(find.text('#宅家'), findsOneWidget);
+    expect(inRoute('settings', find.text('#宅家')), findsOneWidget);
 
     // 重命名 宅家 → 居家
-    final zhaijia =
-        (await db.allTags()).singleWhere((t) => t.name == '宅家');
+    final zhaijia = (await db.allTags()).singleWhere((t) => t.name == '宅家');
     await revealAndTap(find.byKey(Key('renameTag-${zhaijia.id}')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('promptInput')), '居家');
     await tester.pump();
     await tester.tap(find.byKey(const Key('promptConfirm')));
     await settle(tester);
-    expect(find.text('#居家'), findsOneWidget, reason: '重命名生效');
+    expect(
+      inRoute('settings', find.text('#居家')),
+      findsOneWidget,
+      reason: '重命名生效',
+    );
 
     // 删除
     await revealAndTap(find.byKey(Key('deleteTag-${zhaijia.id}')));
-    expect(find.text('#居家'), findsNothing, reason: '删除后列表消失');
+    expect(
+      inRoute('settings', find.text('#居家')),
+      findsNothing,
+      reason: '删除后列表消失',
+    );
 
     // 立即导出：先经注入选择目录，再触发导出
     await revealAndTap(find.byKey(const Key('pickExportDir')));
@@ -709,11 +777,7 @@ void main() {
     expect(exported, contains('title: "导出样例"'));
     expect(exported, contains('tags: ["工作"]'), reason: 'frontmatter 带标签');
     expect(find.byKey(const Key('lastExportAt')), findsOneWidget);
-    expect(
-      find.textContaining('上次导出：'),
-      findsOneWidget,
-      reason: '显示上次导出时间',
-    );
+    expect(find.textContaining('上次导出：'), findsOneWidget, reason: '显示上次导出时间');
     await closeDb(tester);
   });
 }

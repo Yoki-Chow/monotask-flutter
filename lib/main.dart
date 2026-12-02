@@ -28,7 +28,8 @@ Future<void> main(List<String> args) async {
   if (args.contains('--a11y')) {
     SemanticsBinding.instance.ensureSemantics();
   }
-  // Windows：隐藏原生标题栏（自绘控制按钮见 app_shell），设最小尺寸防布局挤碎。
+  // Windows：隐藏原生标题栏（自绘控制按钮见 ui/shell/title_bar.dart），
+  // 初始 1440x900 为设计稿基准画布，最小 800x560 对应 14-响应式 的最窄档。
   // 其他平台（Android 原型）无窗口概念，跳过。
   // 注意：只设选项，不在这里 show()——窗口显示交给 runner 的首帧回调
   // （flutter_window.cpp SetNextFrameCallback），提前 show 会拿到白屏窗口。
@@ -36,9 +37,9 @@ Future<void> main(List<String> args) async {
     await windowManager.ensureInitialized();
     await windowManager.waitUntilReadyToShow(
       const WindowOptions(
-        size: Size(1280, 720),
-        minimumSize: Size(900, 600),
-        title: 'monotask',
+        size: Size(1440, 900),
+        minimumSize: Size(800, 560),
+        title: 'Mono Task',
         titleBarStyle: TitleBarStyle.hidden,
       ),
     );
