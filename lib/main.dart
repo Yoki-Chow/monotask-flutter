@@ -44,10 +44,11 @@ Future<void> main(List<String> args) async {
       ),
     );
   }
-  final dir = await getApplicationSupportDirectory();
-  final db = AppDatabase.file(
-    File('${dir.path}${Platform.pathSeparator}monotask.sqlite'),
-  );
+  final override = dbPathOverride(args);
+  final dbFile = override != null
+      ? File(override)
+      : defaultDbFile(await getApplicationSupportDirectory());
+  final db = AppDatabase.file(dbFile);
   await seedIfEmpty(db);
   final cycle =
       int.tryParse(await db.metaGet('trashCycleDays') ?? '') ??
@@ -66,13 +67,25 @@ Future<void> main(List<String> args) async {
     MonotaskApp(
       db: db,
       themeMode: themeMode,
-      // 加载失败态的「打开日志目录」：当前没有日志文件，打开应用数据目录（sqlite 所在处）。
+      // 加载失败态的「打开日志目录」：当前没有日志文件，打开库文件所在目录（sqlite 所在处）。
       openDataDir: Platform.isWindows
-          ? () => Process.run('explorer', [dir.path])
+          ? () => Process.run('explorer', [dbFile.parent.path])
           : null,
     ),
   );
 }
+
+/// `--db=<path>`：库文件路径覆盖（审计 / 测试用，指向扩充过的测试库）；未传返回 null。
+String? dbPathOverride(List<String> args) {
+  for (final a in args) {
+    if (a.startsWith('--db=')) return a.substring('--db='.length);
+  }
+  return null;
+}
+
+/// 默认库文件：应用数据目录下 monotask.sqlite。
+File defaultDbFile(Directory supportDir) =>
+    File('${supportDir.path}${Platform.pathSeparator}monotask.sqlite');
 
 class MonotaskApp extends StatelessWidget {
   final AppDatabase db;
