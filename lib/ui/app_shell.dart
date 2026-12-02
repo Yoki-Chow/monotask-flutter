@@ -11,6 +11,7 @@ import 'boxes/archive_page.dart';
 import 'boxes/boxes_page.dart';
 import 'boxes/review_page.dart';
 import 'boxes/trash_page.dart';
+import 'search/search_page.dart';
 import 'collect/capture_draft.dart';
 import 'collect/collect_page.dart';
 import 'collect/judge_page.dart';
@@ -279,6 +280,10 @@ class _AppShellState extends State<AppShell> {
         route,
         ArchivePage(db: widget.db, onExit: _router.back),
       ),
+      AppRoute.search => _route(
+        route,
+        SearchPage(db: widget.db, onOpenDetail: _openDetail),
+      ),
       AppRoute.settings => _route(
         route,
         SettingsPage(
@@ -288,7 +293,7 @@ class _AppShellState extends State<AppShell> {
           runExport: widget.runExport,
         ),
       ),
-      // 流程页在 PR10（搜索）填充；judgeGuide 随引导模式并入 judge。
+      // 流程页全部转正；judgeGuide 随引导模式并入 judge。
       _ => _route(route, _RouteStub(route: route)),
     };
   }
@@ -304,7 +309,6 @@ class _RouteStub extends StatelessWidget {
 
   static const _titles = {
     AppRoute.judgeGuide: '判断引导',
-    AppRoute.search: '搜索',
   };
 
   @override
