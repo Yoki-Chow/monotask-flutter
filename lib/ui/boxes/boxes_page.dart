@@ -4,7 +4,6 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../db/app_database.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
-import '../shared/format.dart';
 import '../shared/page_header.dart';
 import '../shared/search_field.dart';
 import '../shared/states.dart';
@@ -237,7 +236,7 @@ class _BoxesPageState extends State<BoxesPage> {
           header: '参考资料 · 详情',
           empty: '参考资料是空的',
         ),
-        _Box.archive => _archiveList(theme),
+        _Box.archive => _archiveLink(theme),
         _Box.trash => _trashInline(theme),
       },
     );
@@ -300,13 +299,13 @@ class _BoxesPageState extends State<BoxesPage> {
     );
   }
 
-  /// 归档详情（沿旧实现：月分组 + 归档检索 + 恢复；PR9 换独立归档页时迁移）。
-  Widget _archiveList(ShadThemeData theme) {
+  /// 归档详情：月度时间线迁到独立归档页（route archive，11-归档），
+  /// 此处只留计数摘要与入口（与回收站详情同构）。
+  Widget _archiveLink(ShadThemeData theme) {
     return StreamBuilder<List<TaskItem>>(
       stream: widget.db.watchArchived(),
       builder: (context, snapshot) {
         final all = snapshot.data ?? const <TaskItem>[];
-        final items = all.where((i) => matchesQuery(i, _query)).toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -316,69 +315,29 @@ class _BoxesPageState extends State<BoxesPage> {
                   '归档 · 详情',
                   style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(width: 16),
-                // 归档检索沿用旧 SearchField（search.md 判据 5：归档页暂不换 SearchBox）。
-                SizedBox(
-                  width: 220,
-                  child: SearchField(
-                    key: const Key('archiveSearch'),
-                    placeholder: '搜索归档',
-                    onChanged: (v) => setState(() => _query = v),
-                  ),
-                ),
                 const Spacer(),
-                Text(
-                  '${all.length} 条',
-                  style: theme.textTheme.custom['caption']!.copyWith(
-                    color: theme.colorScheme.mutedForeground,
-                  ),
+                TopBarButton(
+                  keyName: 'openArchivePage',
+                  label: '打开归档',
+                  style: TopBarButtonStyle.outline,
+                  onTap: () {
+                    final scope = ShellScope.maybeOf(context);
+                    if (scope != null) scope.router.push(AppRoute.archive);
+                  },
                 ),
               ],
             ),
             const SizedBox(height: 8),
             Expanded(
-              child: items.isEmpty
-                  ? Center(
-                      child: EmptyState(
-                        icon: LucideIcons.archive,
-                        title: '归档是空的',
-                        description: _query.isEmpty ? null : '换个关键词试试',
-                      ),
-                    )
-                  : Builder(
-                      builder: (context) {
-                        final groups = <String, List<TaskItem>>{};
-                        for (final item in items) {
-                          groups
-                              .putIfAbsent(monthLabel(item.updatedAt), () => [])
-                              .add(item);
-                        }
-                        return ListView(
-                          key: const Key('archiveList'),
-                          children: [
-                            for (final entry in groups.entries) ...[
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4, bottom: 4),
-                                child: Text(
-                                  entry.key,
-                                  style: theme.textTheme.custom['captionStrong']!
-                                      .copyWith(
-                                        color:
-                                            theme.colorScheme.mutedForeground,
-                                      ),
-                                ),
-                              ),
-                              for (final item in entry.value)
-                                _ArchiveRow(
-                                  item: item,
-                                  onOpen: () => widget.onOpenDetail(item.id),
-                                  onRestore: () => _ts.restore(item.id),
-                                ),
-                            ],
-                          ],
-                        );
-                      },
-                    ),
+              child: Center(
+                child: EmptyState(
+                  icon: LucideIcons.archive,
+                  title: all.isEmpty ? '归档是空的' : '${all.length} 条已归档',
+                  description: all.isEmpty
+                      ? '完成即自动归档模式下，完成的行动 / 项目会出现在这里'
+                      : '月度时间线、检索与批量恢复在归档页',
+                ),
+              ),
             ),
           ],
         );
@@ -758,54 +717,6 @@ class _BoxItemRow extends StatelessWidget {
                 ),
               ),
             ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// 归档行（沿旧 ItemTile 语义：点击开详情 + 恢复）。
-class _ArchiveRow extends StatelessWidget {
-  final TaskItem item;
-  final VoidCallback onOpen;
-  final VoidCallback onRestore;
-
-  const _ArchiveRow({
-    required this.item,
-    required this.onOpen,
-    required this.onRestore,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final colors = theme.colorScheme;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onOpen,
-      child: Container(
-        height: 44,
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.small.copyWith(color: colors.foreground),
-              ),
-            ),
-            GestureDetector(
-              key: Key('restore-${item.id}'),
-              behavior: HitTestBehavior.opaque,
-              onTap: onRestore,
-              child: Text(
-                '恢复',
-                style: theme.textTheme.small.copyWith(color: colors.primary),
-              ),
-            ),
           ],
         ),
       ),

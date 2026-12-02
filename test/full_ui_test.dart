@@ -140,11 +140,16 @@ void main() {
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxArchive')));
     await settle(tester);
+    // 月度时间线迁到归档独立页（11-归档）：内联详情只留入口。
+    expect(find.text('1 条已归档'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('openArchivePage')));
+    await settle(tester);
     expect(find.text('买猫粮'), findsOneWidget, reason: '默认自动归档');
 
-    await tester.tap(find.text('恢复'));
+    await tester.tap(find.byKey(Key('archive-restore-${item.id}')));
     await settle(tester);
     expect(find.text('买猫粮'), findsNothing, reason: '恢复回行动原盒');
+    expect(find.text('已恢复到「行动」'), findsOneWidget, reason: '恢复成功 toast');
 
     await go(tester, '行动');
     expect(find.text('买猫粮'), findsOneWidget);
@@ -688,9 +693,15 @@ void main() {
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxArchive')));
     await settle(tester);
+    await tester.tap(find.byKey(const Key('openArchivePage')));
+    await settle(tester);
     expect(find.text('归档牛奶盒'), findsOneWidget);
     expect(find.text('归档猫砂'), findsOneWidget);
-    await tester.enterText(find.byKey(const Key('archiveSearch')), '牛奶');
+    // search.md 判据 5：归档页换 SearchBox（PR9），匹配规则同全局。
+    await tester.enterText(
+      find.byKey(const Key('search-input-archiveSearch')),
+      '牛奶',
+    );
     await settle(tester);
     expect(find.text('归档牛奶盒'), findsOneWidget);
     expect(find.text('归档猫砂'), findsNothing, reason: '归档页检索同一匹配规则');
