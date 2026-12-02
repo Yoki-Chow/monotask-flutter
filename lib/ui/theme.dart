@@ -9,96 +9,69 @@ const appFontFamily = 'Noto Sans SC';
 
 /// Material 侧主题套用全局字体（ShadApp.materialThemeBuilder 注入），
 /// 覆盖 ShadTextTheme 管不到的输入框等 Material 文本样式。
-ThemeData applyAppFont(ThemeData theme) => theme.copyWith(
-  textTheme: theme.textTheme.apply(fontFamily: appFontFamily),
-);
+ThemeData applyAppFont(ThemeData theme) =>
+    theme.copyWith(textTheme: theme.textTheme.apply(fontFamily: appFontFamily));
 
 /// 文本主题：把设计字阶（12 / 14 / 18 / 20 / 28）映射到 shadcn 的语义槽位，
 /// 让 ShadButton（small）、ShadBadge、ShadDialog 标题等组件默认吃到设计值。
-/// 颜色由组件自己从 colorScheme 取，这里只定字号 / 字重 / 行高 / 字体。
+/// 颜色由组件自己从 colorScheme 取，这里只定字体 / 字号 / 字重 / 行高。
+/// 每个槽位都要显式带 fontFamily：ShadTextTheme(family:) 只给「未显式传入」的槽位
+/// 套字体，自定义槽位不写 fontFamily 就会回落到引擎默认字体（Windows 上是系统字体，
+/// 测试里是方块字）。
+TextStyle _style(double size, double height, FontWeight weight) => TextStyle(
+  fontFamily: appFontFamily,
+  fontSize: size,
+  fontWeight: weight,
+  height: height / size,
+  decoration: TextDecoration.none,
+  fontStyle: FontStyle.normal,
+  textBaseline: TextBaseline.alphabetic,
+  leadingDistribution: TextLeadingDistribution.even,
+);
+
 ShadTextTheme _buildTextTheme() => ShadTextTheme(
   family: appFontFamily,
-  h1Large: const TextStyle(
-    fontSize: AppTokens.title,
-    fontWeight: FontWeight.w600,
-    height: AppTokens.titleHeight / AppTokens.title,
-    decoration: TextDecoration.none,
-  ),
   // 页面标题（01-行动 318,100 fs=28 粗体）。
-  h1: const TextStyle(
-    fontSize: AppTokens.title,
-    fontWeight: FontWeight.w600,
-    height: AppTokens.titleHeight / AppTokens.title,
-    decoration: TextDecoration.none,
-  ),
+  h1Large: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w600),
+  h1: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w600),
   // 卡片标题（03-判断 340,188 fs=20 常规）。
-  h2: const TextStyle(
-    fontSize: AppTokens.subtitle,
-    fontWeight: FontWeight.w500,
-    height: AppTokens.subtitleHeight / AppTokens.subtitle,
-    decoration: TextDecoration.none,
-  ),
+  h2: _style(AppTokens.subtitle, AppTokens.subtitleHeight, FontWeight.w500),
   // 分区标题（07-判断引导 340,324 fs=18 粗体）。
-  h3: const TextStyle(
-    fontSize: AppTokens.subtitleLarge,
-    fontWeight: FontWeight.w600,
-    height: AppTokens.subtitleLargeHeight / AppTokens.subtitleLarge,
-    decoration: TextDecoration.none,
+  h3: _style(
+    AppTokens.subtitleLarge,
+    AppTokens.subtitleLargeHeight,
+    FontWeight.w600,
   ),
   // 正文加粗（列表分组头「今天 · 11月21日 周六」fs=14 粗体）。
-  h4: const TextStyle(
-    fontSize: AppTokens.body,
-    fontWeight: FontWeight.w600,
-    height: AppTokens.bodyHeight / AppTokens.body,
-    decoration: TextDecoration.none,
-  ),
+  h4: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w600),
   // 正文（任务标题 fs=14）。
-  p: const TextStyle(
-    fontSize: AppTokens.body,
-    fontWeight: FontWeight.w400,
-    height: AppTokens.bodyHeight / AppTokens.body,
-    decoration: TextDecoration.none,
+  p: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w400),
+  lead: _style(
+    AppTokens.subtitleLarge,
+    AppTokens.subtitleLargeHeight,
+    FontWeight.w400,
   ),
-  lead: const TextStyle(
-    fontSize: AppTokens.subtitleLarge,
-    fontWeight: FontWeight.w400,
-    height: AppTokens.subtitleLargeHeight / AppTokens.subtitleLarge,
-    decoration: TextDecoration.none,
-  ),
-  large: const TextStyle(
-    fontSize: AppTokens.subtitleLarge,
-    fontWeight: FontWeight.w600,
-    height: AppTokens.subtitleLargeHeight / AppTokens.subtitleLarge,
-    decoration: TextDecoration.none,
+  large: _style(
+    AppTokens.subtitleLarge,
+    AppTokens.subtitleLargeHeight,
+    FontWeight.w600,
   ),
   // 按钮文字（ShadButton 默认槽位；设计控件标签 12.5 → 14，字重 500）。
-  small: const TextStyle(
-    fontSize: AppTokens.body,
-    fontWeight: FontWeight.w500,
-    height: AppTokens.bodyHeight / AppTokens.body,
-    decoration: TextDecoration.none,
-  ),
+  small: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w500),
   // 次级正文（判断卡说明 fs=14 #6B6F76）。
-  muted: const TextStyle(
-    fontSize: AppTokens.body,
-    fontWeight: FontWeight.w400,
-    height: AppTokens.bodyHeight / AppTokens.body,
-    decoration: TextDecoration.none,
-  ),
+  muted: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w400),
   custom: {
     // 说明文字 / 时间戳 / 标签 chip（fs=12）。
-    'caption': const TextStyle(
-      fontSize: AppTokens.caption,
-      fontWeight: FontWeight.w400,
-      height: AppTokens.captionHeight / AppTokens.caption,
-      decoration: TextDecoration.none,
+    'caption': _style(
+      AppTokens.caption,
+      AppTokens.captionHeight,
+      FontWeight.w400,
     ),
     // 侧栏分区说明「清单视图」「标签 · 两级分组」（fs=12 粗体）。
-    'captionStrong': const TextStyle(
-      fontSize: AppTokens.caption,
-      fontWeight: FontWeight.w600,
-      height: AppTokens.captionHeight / AppTokens.caption,
-      decoration: TextDecoration.none,
+    'captionStrong': _style(
+      AppTokens.caption,
+      AppTokens.captionHeight,
+      FontWeight.w600,
     ),
   },
 );
@@ -117,11 +90,7 @@ ShadButtonSizesTheme _buildButtonSizes() => const ShadButtonSizesTheme(
     height: 36,
     padding: EdgeInsets.symmetric(horizontal: AppTokens.space4),
   ),
-  icon: ShadButtonSizeTheme(
-    height: 32,
-    width: 32,
-    padding: EdgeInsets.zero,
-  ),
+  icon: ShadButtonSizeTheme(height: 32, width: 32, padding: EdgeInsets.zero),
 );
 
 /// 开关：轨道 38x22 全圆角，滑块 18，四周内缩 2（13-交互状态）。

@@ -13,13 +13,13 @@ void main() {
   /// WCAG 2.1 相对亮度对比度。
   double contrast(Color a, Color b) {
     double lum(Color c) {
-      double channel(double v) => v <= 0.03928
-          ? v / 12.92
-          : pow((v + 0.055) / 1.055, 2.4).toDouble();
+      double channel(double v) =>
+          v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4).toDouble();
       return 0.2126 * channel(c.r) +
           0.7152 * channel(c.g) +
           0.0722 * channel(c.b);
     }
+
     final la = lum(a);
     final lb = lum(b);
     return la > lb ? (la + 0.05) / (lb + 0.05) : (lb + 0.05) / (la + 0.05);
@@ -74,28 +74,39 @@ void main() {
     test('浅色正文 ≥ 4.5，主按钮白字 ≥ 4.5，危险按钮白字 ≥ 4.5', () {
       final c = appThemeLight.colorScheme;
       expect(contrast(c.foreground, c.background), greaterThanOrEqualTo(4.5));
-      expect(contrast(c.mutedForeground, c.background),
-          greaterThanOrEqualTo(4.5));
-      expect(contrast(c.primaryForeground, c.primary),
-          greaterThanOrEqualTo(4.5));
-      expect(contrast(c.destructiveForeground, c.destructive),
-          greaterThanOrEqualTo(4.5));
-      expect(contrast(c.accentForeground, c.accent),
-          greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.mutedForeground, c.background),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(c.primaryForeground, c.primary),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(
+        contrast(c.destructiveForeground, c.destructive),
+        greaterThanOrEqualTo(4.5),
+      );
+      expect(contrast(c.accentForeground, c.accent), greaterThanOrEqualTo(4.5));
     });
     test('占位 / 时间戳最弱文字 ≥ 3.0（UI 信息，非正文）', () {
       final c = appThemeLight.colorScheme;
-      expect(contrast(c.custom['textFaint']!, c.background),
-          greaterThanOrEqualTo(3.0));
+      expect(
+        contrast(c.custom['textFaint']!, c.background),
+        greaterThanOrEqualTo(3.0),
+      );
     });
     test('深色正文 ≥ 4.5，主色作为文字 ≥ 4.5，主按钮白字 ≥ 3.0', () {
       final c = appThemeDark.colorScheme;
       expect(contrast(c.foreground, c.background), greaterThanOrEqualTo(4.5));
-      expect(contrast(c.mutedForeground, c.background),
-          greaterThanOrEqualTo(4.5));
+      expect(
+        contrast(c.mutedForeground, c.background),
+        greaterThanOrEqualTo(4.5),
+      );
       expect(contrast(c.primary, c.background), greaterThanOrEqualTo(4.5));
-      expect(contrast(c.primaryForeground, c.primary),
-          greaterThanOrEqualTo(3.0));
+      expect(
+        contrast(c.primaryForeground, c.primary),
+        greaterThanOrEqualTo(3.0),
+      );
     });
   });
 
@@ -137,16 +148,43 @@ void main() {
       ].map((s) => s.fontSize);
       expect(sizes.every((s) => s! >= AppTokens.caption), isTrue);
     });
+    test('每个槽位都显式带 fontFamily：自定义槽位不套字体就会回落到系统字体', () {
+      final styles = [
+        t.h1Large,
+        t.h1,
+        t.h2,
+        t.h3,
+        t.h4,
+        t.p,
+        t.lead,
+        t.large,
+        t.small,
+        t.muted,
+        ...t.custom.values,
+      ];
+      expect(
+        styles.every((s) => s.fontFamily == 'Noto Sans SC'),
+        isTrue,
+        reason:
+            'slots: ${styles.where((s) => s.fontFamily != 'Noto Sans SC').map((s) => s.fontSize)}',
+      );
+    });
   });
 
   group('圆角与尺寸', () {
     test('全局控件圆角 4，卡片 8，对话框 12', () {
-      expect(appThemeLight.radius,
-          const BorderRadius.all(Radius.circular(AppTokens.radiusControl)));
-      expect(appThemeLight.cardTheme.radius,
-          const BorderRadius.all(Radius.circular(AppTokens.radiusContainer)));
-      expect(appThemeLight.primaryDialogTheme.radius,
-          const BorderRadius.all(Radius.circular(AppTokens.radiusOverlay)));
+      expect(
+        appThemeLight.radius,
+        const BorderRadius.all(Radius.circular(AppTokens.radiusControl)),
+      );
+      expect(
+        appThemeLight.cardTheme.radius,
+        const BorderRadius.all(Radius.circular(AppTokens.radiusContainer)),
+      );
+      expect(
+        appThemeLight.primaryDialogTheme.radius,
+        const BorderRadius.all(Radius.circular(AppTokens.radiusOverlay)),
+      );
     });
     test('按钮高：常规 32，小 28，图标 32x32', () {
       final s = appThemeLight.buttonSizesTheme;
@@ -177,8 +215,9 @@ void main() {
   });
 
   group('全局字体（theme.md 观感契约）', () {
-    testWidgets('浅色：ShadTextTheme 与 Material 文本主题均为 Noto Sans SC',
-        (tester) async {
+    testWidgets('浅色：ShadTextTheme 与 Material 文本主题均为 Noto Sans SC', (
+      tester,
+    ) async {
       String? shadFamily;
       String? materialFamily;
       await tester.pumpWidget(
@@ -189,7 +228,9 @@ void main() {
           home: Builder(
             builder: (context) {
               shadFamily = ShadTheme.of(context).textTheme.family;
-              materialFamily = Theme.of(context).textTheme.bodyMedium?.fontFamily;
+              materialFamily = Theme.of(
+                context,
+              ).textTheme.bodyMedium?.fontFamily;
               return const SizedBox.shrink();
             },
           ),
@@ -199,8 +240,7 @@ void main() {
       expect(materialFamily, 'Noto Sans SC');
     });
 
-    testWidgets('深色：ShadApp 按主题取深色 colorScheme，字体不变',
-        (tester) async {
+    testWidgets('深色：ShadApp 按主题取深色 colorScheme，字体不变', (tester) async {
       ShadColorScheme? scheme;
       String? family;
       await tester.pumpWidget(
@@ -222,8 +262,9 @@ void main() {
       expect(family, 'Noto Sans SC');
     });
 
-    testWidgets('shadcn 组件吃到 token：主按钮 32 高、14 号字、主色底；开关 38x22',
-        (tester) async {
+    testWidgets('shadcn 组件吃到 token：主按钮 32 高、14 号字、主色底；开关 38x22', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         ShadApp(
           theme: appThemeLight,
@@ -243,17 +284,20 @@ void main() {
       expect(button.height, AppTokens.topBarControlHeight);
       final effective = tester
           .widget<DefaultTextStyle>(
-            find.ancestor(
-              of: find.text('新建行动'),
-              matching: find.byType(DefaultTextStyle),
-            )
-            .first,
+            find
+                .ancestor(
+                  of: find.text('新建行动'),
+                  matching: find.byType(DefaultTextStyle),
+                )
+                .first,
           )
           .style;
       expect(effective.fontSize, AppTokens.body);
       final ctx = tester.element(find.byType(ShadButton));
-      expect(ShadTheme.of(ctx).primaryButtonTheme.backgroundColor,
-          appThemeLight.colorScheme.primary);
+      expect(
+        ShadTheme.of(ctx).primaryButtonTheme.backgroundColor,
+        appThemeLight.colorScheme.primary,
+      );
       final switchSize = tester.getSize(find.byType(ShadSwitch));
       expect(switchSize.width, AppTokens.switchTrackWidth);
       expect(switchSize.height, AppTokens.switchTrackHeight);
