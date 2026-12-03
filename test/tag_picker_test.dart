@@ -5,6 +5,7 @@ import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/main.dart';
 import 'package:monotask/ui/shared/tag_picker.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadDialog;
 
 /// 标签选择弹窗取证（audit B3）：长标签名单行省略，列表底部留白让
 /// 最后一行完整显示（可滚动到底）。
@@ -15,10 +16,6 @@ void main() {
   setUp(() {
     db = AppDatabase.memory();
     themeMode = ValueNotifier(ThemeMode.light);
-  });
-
-  tearDown(() async {
-    db.close().catchError((_) {}).ignore();
   });
 
   Future<void> settle(WidgetTester tester) async {
@@ -46,7 +43,8 @@ void main() {
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
     await settle(tester);
 
-    await showTagPicker(
+    // 对话框 Future 不 await（没人 pop 会永挂，测试尾部显式 pop 完成它）。
+    final dialogFuture = showTagPicker(
       tester.element(find.byKey(const Key('route-collect'))),
       db: db,
     );
@@ -75,9 +73,17 @@ void main() {
       isTrue,
       reason: 'B3 首屏即完整显示',
     );
+
+    // pop 对话框（完成 route Future）→ 卸载 → 推过 drift 关闭计时器 → await 关库。
+    // 漏掉任何一步测试体都会永挂（FakeAsync 下未完成的 Future 永不返回）。
+    Navigator.of(tester.element(find.byType(ShadDialog).first)).pop();
+    await settleOverlay(tester);
+    await dialogFuture;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(days: 1));
     await tester.pump();
-    await db.close().catchError((_) {});
+    try {
+      await db.close();
+    } catch (_) {}
   });
 }
