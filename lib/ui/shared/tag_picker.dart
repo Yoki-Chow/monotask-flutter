@@ -179,6 +179,8 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
                   );
                 }
                 return ListView(
+                  // 底部留白让最后一行完整显示（audit B3：对话框最后一行被切一半）。
+                  padding: const EdgeInsets.only(bottom: 8),
                   children: [
                     for (final t in visible)
                       _selected.contains(t.id)
@@ -186,13 +188,21 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
                               key: Key('tagOption-${t.id}'),
                               onPressed: () =>
                                   setState(() => _selected.remove(t.id)),
-                              child: Text(tagDisplayPath(t, byId)),
+                              child: Text(
+                                tagDisplayPath(t, byId),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             )
                           : ShadButton.ghost(
                               key: Key('tagOption-${t.id}'),
                               onPressed: () =>
                                   setState(() => _selected.add(t.id)),
-                              child: Text(tagDisplayPath(t, byId)),
+                              child: Text(
+                                tagDisplayPath(t, byId),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                   ],
                 );

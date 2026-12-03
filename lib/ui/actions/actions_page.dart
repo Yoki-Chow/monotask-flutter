@@ -680,6 +680,8 @@ class _ActionsPageState extends State<ActionsPage> {
       onPressed: () => _pickTag(tag.id),
       child: Text(
         label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: theme.textTheme.small.copyWith(
           fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
         ),

@@ -227,7 +227,8 @@ class _LeadingState extends State<_Leading> {
 }
 
 /// 行尾元信息 chip（01-行动：#工作 / 装修书房 / ⟳ 180 天 12 textSub；14:00 accent；
-/// 已等 3 天 warning）。纯文字 + 可选图标，无底色。
+/// 已等 3 天 warning）。纯文字 + 可选图标，无底色。文字 200 宽封顶单行省略
+///（audit B4：60 字项目名曾占 ~290px 挤压标题区）。
 class MetaChip extends StatelessWidget {
   final String text;
   final IconData? icon;
@@ -248,10 +249,15 @@ class MetaChip extends StatelessWidget {
           Icon(icon!, size: 12, color: color ?? colors.mutedForeground),
           const SizedBox(width: 4),
         ],
-        Text(
-          text,
-          style: theme.textTheme.custom['caption']!.copyWith(
-            color: color ?? colors.mutedForeground,
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 200),
+          child: Text(
+            text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.custom['caption']!.copyWith(
+              color: color ?? colors.mutedForeground,
+            ),
           ),
         ),
       ],
