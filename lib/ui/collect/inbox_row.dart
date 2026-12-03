@@ -41,7 +41,10 @@ class _InboxRowState extends State<InboxRow> {
           onEnter: (_) => setState(() => _hovered = true),
           onExit: (_) => setState(() => _hovered = false),
           cursor: SystemMouseCursors.click,
-          child: GestureDetector(
+          child: Semantics(
+            button: true,
+            label: item.title,
+            child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: widget.onTap,
             child: Container(
@@ -106,6 +109,7 @@ class _InboxRowState extends State<InboxRow> {
               ),
             ),
           ),
+        ),
         ),
         // 行节距 52 = 行 50 + 分隔线 1 + 空隙 1；末行无分隔线。
         SizedBox(

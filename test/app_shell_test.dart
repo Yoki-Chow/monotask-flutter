@@ -1,8 +1,11 @@
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
+import 'package:monotask/domain/enums.dart';
 import 'package:monotask/main.dart';
 import 'package:monotask/ui/shell/shell_scope.dart';
 import 'package:monotask/ui/tokens.dart';
@@ -303,6 +306,51 @@ void main() {
       tester.getSize(find.byKey(const Key('nav-rail'))).width,
       AppTokens.sidebarWidth,
     );
+    await finish(tester);
+  });
+
+  testWidgets('C2：侧栏项、行动行、收件箱行语义为 button，选中项带 isSelected', (tester) async {
+    final handle = tester.ensureSemantics();
+    await db.createItem(kind: Kind.action, title: '语义测试行动');
+    await db.captureInboxItem(title: '语义测试收件');
+    await pumpApp(tester);
+
+    final nav = tester.getSemantics(find.byKey(const Key('nav-item-2')));
+    expect(
+      nav.flagsCollection.isButton,
+      isTrue,
+      reason: 'C2 侧栏项 button 角色',
+    );
+    expect(
+      nav.flagsCollection.isSelected,
+      Tristate.isTrue,
+      reason: '默认路由收集，选中态进语义树',
+    );
+
+    Future<void> navTo(int idx) async {
+      await tester.tap(find.byKey(Key('nav-item-$idx')));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    await navTo(0);
+    final actionId = (await db.searchItems('语义测试行动')).single.id;
+    final row = tester.getSemantics(find.byKey(Key('task-row-$actionId')));
+    expect(
+      row.flagsCollection.isButton,
+      isTrue,
+      reason: 'C2 行动行 button 角色',
+    );
+
+    await navTo(2);
+    final inboxId = (await db.searchItems('语义测试收件')).single.id;
+    final inbox = tester.getSemantics(find.byKey(Key('inbox-item-$inboxId')));
+    expect(
+      inbox.flagsCollection.isButton,
+      isTrue,
+      reason: 'C2 收件箱行 button 角色',
+    );
+    handle.dispose();
     await finish(tester);
   });
 }
