@@ -6,6 +6,7 @@ import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/tokens.dart' show AppColorsLight;
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadButton;
 
 /// 沉淀页与回收站取证（05-沉淀 / 08-回收站 / boxes.md 判据 1-7）：
@@ -161,6 +162,37 @@ void main() {
     expect(find.byKey(const Key('trashList')), findsNothing);
     final restored = await db.taskItemById(item.id);
     expect(restored!.kind, Kind.inbox, reason: '恢复 = 回炉到收件箱');
+    await closeDb(tester);
+  });
+
+  testWidgets('B1：meta 未写时 chip 用默认 30 天周期渲染，剩余 ≤7 天红底', (tester) async {
+    // 不写 trashCycleDays meta（审计 B1：默认设置下 chip 永不显示）。
+    final item = await db.createItem(kind: Kind.reference, title: '过期海报');
+    await TransitionService(db).trash(item.id);
+    // 回写 trashedAt = 29 天前：30 天周期剩 1 天 → 红底紧迫态。
+    await (db.update(db.taskItems)..where((t) => t.id.equals(item.id))).write(
+      TaskItemsCompanion(
+        trashedAt: Value(
+          DateTime.now()
+              .subtract(const Duration(days: 29))
+              .millisecondsSinceEpoch,
+        ),
+      ),
+    );
+
+    await pumpApp(tester);
+    await go(tester, '沉淀');
+    await tester.tap(find.byKey(const Key('boxTrash')));
+    await settle(tester);
+    expect(find.text('1 天后清除'), findsOneWidget);
+    final chip = tester.widget<Container>(
+      find.byKey(Key('trash-clear-${item.id}')),
+    );
+    expect(
+      (chip.decoration! as BoxDecoration).color,
+      AppColorsLight.dangerSoft,
+      reason: '剩余 ≤7 天 dangerSoft 红底',
+    );
     await closeDb(tester);
   });
 

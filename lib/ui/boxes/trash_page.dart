@@ -2,6 +2,7 @@
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/defaults.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
@@ -24,7 +25,9 @@ class TrashPage extends StatefulWidget {
 
 class _TrashPageState extends State<TrashPage> {
   late final TransitionService _ts = TransitionService(widget.db);
-  int? _cycleDays;
+
+  /// meta 未写时用默认周期兜底（audit B1），meta 显式 0（永不）置 null。
+  int? _cycleDays = defaultTrashCycleDays;
   bool _confirming = false;
 
   @override
@@ -33,9 +36,9 @@ class _TrashPageState extends State<TrashPage> {
     // 清理周期（settings.md trash-cleanup-cycle，0 = 永不）。
     widget.db.metaGet('trashCycleDays').then((v) {
       final parsed = int.tryParse(v ?? '');
-      if (mounted && parsed != null && parsed > 0) {
-        setState(() => _cycleDays = parsed);
-      }
+      if (!mounted) return;
+      if (parsed == null) return; // 未写 meta：保持默认周期兜底
+      setState(() => _cycleDays = parsed > 0 ? parsed : null);
     });
   }
 
