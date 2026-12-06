@@ -588,10 +588,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
                 selected: '30',
                 asyncSelected: true,
-                onPick: (v) async {
-                  await _saveMeta('trashCycleDays', v);
-                  await widget.db.purgeExpiredTrash(int.parse(v));
-                },
+                // UI-SET-4 / features：改动周期不触发清理，清理只在启动时执行。
+                onPick: (v) => _saveMeta('trashCycleDays', v),
               ),
             ),
           ], cardKey: 'trash'),
@@ -772,6 +770,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  /// 短枚举下拉（UI-SET-2 / UI-SET-4：ShadSelect 高 32）。
+  /// 选中态来自异步读取：触发器外层 KeyedSubtree 挂稳定 Key `select-<key>`，
+  /// ShadSelect 自身按「key + 当前值」挂 ValueKey，meta 读取完成后重建并落到
+  /// 实际值（initialValue 只在 initState 生效）。选项 Key 沿用 `choice-<key>-<value>`。
   Widget _choiceRow({
     required String key,
     required List<(String, String)> options,
@@ -780,21 +782,57 @@ class _SettingsPageState extends State<SettingsPage> {
     required Future<void> Function(String) onPick,
   }) {
     Widget build(String selectedValue) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final (value, label) in options) ...[
-            if (value != options.first.$1) const SizedBox(width: AppTokens.space2),
-            TopBarButton(
-              keyName: 'choice-$key-$value',
-              label: label,
-              style: value == selectedValue
-                  ? TopBarButtonStyle.soft
-                  : TopBarButtonStyle.outline,
-              onTap: value == selectedValue ? null : () => onPick(value),
-            ),
+      final theme = ShadTheme.of(context);
+      final colors = theme.colorScheme;
+      String labelOf(String value) =>
+          options.firstWhere((o) => o.$1 == value, orElse: () => options.first).$2;
+      return KeyedSubtree(
+        key: Key('select-$key'),
+        child: ShadSelect<String>(
+          key: ValueKey('select-$key-value-$selectedValue'),
+          initialValue: selectedValue,
+          options: [
+            for (final (value, label) in options)
+              ShadOption(
+                key: Key('choice-$key-$value'),
+                value: value,
+                // 下拉选中色 accent（仓库主人 2026-12-07 裁定；
+                // shadcn 默认 optionTheme.selectedBackgroundColor 为 null）。
+                selectedBackgroundColor: colors.accent,
+                child: Text(label, style: theme.textTheme.p),
+              ),
           ],
-        ],
+          selectedOptionBuilder: (context, value) =>
+              Text(labelOf(value), style: theme.textTheme.p),
+          onChanged: (v) {
+            if (v != null) onPick(v);
+          },
+          // 高 32 = 文本 20 + 上下 5 + 边框 2；5 不在 4px 栅格上。
+          // optical：下拉触发器与输入框同高（UI-SET-2/4 高 32）。
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppTokens.space3,
+            vertical: 5,
+          ),
+          decoration: ShadDecoration(
+            color: colors.custom['surfaceHigh'],
+            border: ShadBorder.all(
+              color: colors.input,
+              width: 1,
+              radius: const BorderRadius.all(
+                Radius.circular(AppTokens.radiusControl),
+              ),
+            ),
+            focusedBorder: ShadBorder.all(
+              color: colors.primary,
+              width: 1,
+              radius: const BorderRadius.all(
+                Radius.circular(AppTokens.radiusControl),
+              ),
+            ),
+            secondaryBorder: ShadBorder.all(width: 0),
+            secondaryFocusedBorder: ShadBorder.all(width: 0),
+          ),
+        ),
       );
     }
 

@@ -487,19 +487,14 @@ void main() {
     await launchApp(tester);
     await ensurePanelOpen(tester);
     // 隔离库默认跟随系统，本机系统主题可能是深色：先显式切浅色，再切深色，两次都断言色值。
+    // PR3 起外观是 ShadSelect 下拉：先点触发器再点选项。
     Future<void> pickTheme(String value) async {
       await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
       await settle(tester);
-      final scrollable = find.descendant(
-        of: find.byKey(const Key('settingsScroll')),
-        matching: find.byType(Scrollable),
-      ).first;
-      await tester.scrollUntilVisible(
-        find.byKey(Key('choice-themeMode-$value')),
-        250,
-        scrollable: scrollable,
-      );
+      await tapAndWait(tester, find.byKey(const Key('select-themeMode')));
+      await settle(tester);
       await tapAndWait(tester, find.byKey(Key('choice-themeMode-$value')));
+      await settle(tester);
       final db = await openDb();
       expect(await db.metaGet('themeMode'), value);
       await db.close();

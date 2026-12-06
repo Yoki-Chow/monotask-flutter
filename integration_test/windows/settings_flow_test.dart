@@ -10,7 +10,6 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:monotask/ui/shared/controls.dart';
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -46,6 +45,15 @@ void main() {
 
   Future<void> openCategory(WidgetTester tester, String id) async {
     await tapAndWait(tester, find.byKey(Key('settings-category-$id')));
+    await settle(tester);
+  }
+
+  /// 短枚举下拉的选项流（PR3 起 choice-<key>-<value> 是 ShadOption，
+  /// 要先点开 `select-<key>` 触发器再点选项）。
+  Future<void> pickOption(WidgetTester tester, String key, String value) async {
+    await tapAndWait(tester, find.byKey(Key('select-$key')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(Key('choice-$key-$value')));
     await settle(tester);
   }
 
@@ -269,18 +277,27 @@ void main() {
     );
     expect(rowTitleRect.left - rowRect.left, AppTokens.space4, reason: 'UI-SET-17 行左右内缩 16');
 
-    // 控件右对齐、垂直居中（外观行的控件是三个选项按钮）
-    final controls = find.descendant(
-      of: find.byKey(const Key('settings-row-theme')),
-      matching: find.byType(TopBarButton),
+    // 控件右对齐、垂直居中（外观行的控件是 ShadSelect 下拉，UI-SET-2 高 32）
+    final selectRect = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('settings-row-theme')),
+        matching: find.byWidgetPredicate((w) => w is ShadSelect),
+      ),
     );
-    expect(controls, findsAtLeastNWidgets(2));
-    final lastControlRect = tester.getRect(controls.last);
-    expect(lastControlRect.right, rowRect.right - AppTokens.space4, reason: 'UI-SET-17 控件右对齐');
     expect(
-      tester.getRect(controls.first).center.dy,
-      rowRect.center.dy,
-      reason: 'UI-SET-17 控件垂直居中',
+      selectRect.height,
+      AppTokens.topBarControlHeight,
+      reason: 'UI-SET-2 下拉高 32',
+    );
+    expect(selectRect.right, rowRect.right - AppTokens.space4, reason: 'UI-SET-17 控件右对齐');
+    expect(selectRect.center.dy, rowRect.center.dy, reason: 'UI-SET-17 控件垂直居中');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-row-theme')),
+        matching: find.text('跟随系统'),
+      ),
+      findsOneWidget,
+      reason: 'UI-SET-2 触发器显示当前选中项',
     );
     await shot(tester, 'settings-02-appearance');
   });
@@ -378,7 +395,7 @@ void main() {
     await openSettings(tester);
 
     // 主题：深色即时生效并落库；浅色；回到跟随系统（本机系统是深色，背景不断言浅色）
-    await tapAndWait(tester, find.byKey(const Key('choice-themeMode-dark')));
+    await pickOption(tester, 'themeMode', 'dark');
     expect(
       ShadTheme.of(tester.element(find.byKey(const Key('titlebar')))).colorScheme.background,
       AppColorsDark.background,
@@ -387,12 +404,12 @@ void main() {
     final db = await openDb();
     expect(await db.metaGet('themeMode'), 'dark');
     await db.close();
-    await tapAndWait(tester, find.byKey(const Key('choice-themeMode-light')));
+    await pickOption(tester, 'themeMode', 'light');
     expect(
       ShadTheme.of(tester.element(find.byKey(const Key('titlebar')))).colorScheme.background,
       AppColorsLight.background,
     );
-    await tapAndWait(tester, find.byKey(const Key('choice-themeMode-system')));
+    await pickOption(tester, 'themeMode', 'system');
     final db2 = await openDb();
     expect(await db2.metaGet('themeMode'), 'system');
     await db2.close();
@@ -448,15 +465,60 @@ void main() {
     await launchApp(tester);
     await openSettings(tester);
     await openCategory(tester, 'reviewArchive');
-    await tapAndWait(tester, find.byKey(const Key('choice-archiveMode-manual')));
+    await pickOption(tester, 'archiveMode', 'manual');
     final db = await openDb();
     expect(await db.metaGet('archiveMode'), 'manual');
     await db.close();
     // 还原默认，不给后续运行留状态
-    await tapAndWait(tester, find.byKey(const Key('choice-archiveMode-auto')));
+    await pickOption(tester, 'archiveMode', 'auto');
     final db2 = await openDb();
     expect(await db2.metaGet('archiveMode'), 'auto');
     await db2.close();
+  });
+
+  testWidgets('UI-SET-2：外观下拉：触发器 32 高、三个选项（跟随系统/浅色/深色）、选中项 accent 底、选完下拉收起且即时生效', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    final colors = routeColors(tester, 'settings');
+
+    // 打开下拉：三个选项在浮层里（限定在 ShadOption 内，避开触发器同文案）
+    await tapAndWait(tester, find.byKey(const Key('select-themeMode')));
+    await settle(tester);
+    final optionFinder = find.byWidgetPredicate((w) => w is ShadOption);
+    for (final label in ['跟随系统', '浅色', '深色']) {
+      expect(
+        find.descendant(of: optionFinder, matching: find.text(label)),
+        findsOneWidget,
+        reason: 'UI-SET-2 选项「$label」',
+      );
+    }
+    // 选中项底 accent（仓库主人 2026-12-07 裁定：下拉选中色 accent）
+    final selectedOption = tester.widget<ShadOption>(
+      find.byKey(const Key('choice-themeMode-system')),
+    );
+    expect(selectedOption.selectedBackgroundColor, colors.accent);
+
+    // 选「深色」：下拉收起、全 App 即时变深色
+    await tapAndWait(tester, find.byKey(const Key('choice-themeMode-dark')));
+    await settle(tester);
+    expect(find.byKey(const Key('choice-themeMode-dark')), findsNothing,
+        reason: 'UI-SET-2 选中后下拉收起');
+    expect(
+      ShadTheme.of(tester.element(find.byKey(const Key('titlebar')))).colorScheme.background,
+      AppColorsDark.background,
+      reason: 'UI-SET-2 选中后即时生效',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-row-theme')),
+        matching: find.text('深色'),
+      ),
+      findsOneWidget,
+      reason: '触发器显示新选中项',
+    );
+    await shot(tester, 'settings-09-select-dark');
+    // 还原跟随系统
+    await pickOption(tester, 'themeMode', 'system');
   });
 
   testWidgets('UX-SET-1：左上「返回」回到进入设置前的页面（收集进 → 回收集；行动进 → 回行动）', (tester) async {

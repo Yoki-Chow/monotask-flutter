@@ -283,8 +283,11 @@ void main() {
     await pumpApp(tester);
     await go(tester, '设置');
 
+    // PR3 起外观是 ShadSelect 下拉：先点触发器再点选项。
+    await tester.tap(find.byKey(const Key('select-themeMode')));
+    await settle(tester);
     await tester.tap(find.byKey(const Key('choice-themeMode-dark')));
-    await tester.pump();
+    await settle(tester);
     expect(themeMode.value, ThemeMode.dark, reason: '即时生效');
     expect(await db.metaGet('themeMode'), 'dark', reason: '持久化到 local_meta');
     await closeDb(tester);

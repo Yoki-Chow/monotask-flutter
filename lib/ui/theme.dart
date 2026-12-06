@@ -122,6 +122,19 @@ ShadThemeData _buildTheme({
     pressedBackgroundColor: const Color(0xFF2557C4),
   ),
   switchTheme: _buildSwitchTheme(colorScheme),
+  // 下拉 / 气泡圆角 radiusOverlay（design-system「对话框、下拉、气泡」；
+  // 默认 variant 用的是 theme.radius = radiusControl，这里整表覆盖为 12）。
+  popoverTheme: ShadPopoverTheme(
+    decoration: ShadDecoration(
+      color: colorScheme.popover,
+      shadows: ShadShadows.md,
+      border: ShadBorder.all(
+        radius: const BorderRadius.all(Radius.circular(AppTokens.radiusOverlay)),
+        color: colorScheme.border,
+        width: 1,
+      ),
+    ),
+  ),
   cardTheme: const ShadCardTheme(
     radius: BorderRadius.all(Radius.circular(AppTokens.radiusContainer)),
   ),
