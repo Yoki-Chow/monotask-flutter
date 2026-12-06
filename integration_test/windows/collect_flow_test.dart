@@ -52,6 +52,18 @@ void main() {
     await shot(tester, 'collect-01-seeded');
   });
 
+  // 仓库主人 2026-12-06 裁定（docs/ux/collect.md UX-COL-4）：常规启动一律不自动展开录入，
+  // 新库和上次展开过都一样。源码两种情况都自动展开，这条测试按裁定断言，如实 FAIL。
+  testWidgets('UX-COL-4：常规启动不自动展开录入（新库与上次展开过都一律收起）', (tester) async {
+    await launchApp(tester);
+    expect(
+      find.byKey(const Key('capturePanelCollapsed')),
+      findsOneWidget,
+      reason: 'UX-COL-4 常规启动应是收起条，不自动展开录入',
+    );
+    expect(find.byKey(const Key('capturePanel')), findsNothing);
+  });
+
   testWidgets('AC-COL-1 + AC-COL-5 + UX-COL-5：提交标题+描述后收件箱新增、字段完整、面板收起', (
     tester,
   ) async {
