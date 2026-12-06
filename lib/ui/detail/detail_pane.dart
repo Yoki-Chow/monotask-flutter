@@ -434,9 +434,20 @@ class _DetailPaneState extends State<DetailPane> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              ShadButton.secondary(
-                onPressed: () => _run(() => _ts.restore(item.id)),
-                child: const Text('恢复原路'),
+              // 循环旧实例非序列末端时恢复被序列规则拒绝（AC-ARC-7 / UI-ARC-4），
+              // 控件禁用； FutureBuilder 按 id 重建，换条目后重查。
+              FutureBuilder<bool>(
+                key: ValueKey('restoreBlocked-${item.id}'),
+                future: _ts.recurringRestoreBlocked(item.id),
+                builder: (context, snap) {
+                  final blocked = snap.data ?? false;
+                  return ShadButton.secondary(
+                    onPressed: blocked
+                        ? null
+                        : () => _run(() => _ts.restore(item.id)),
+                    child: const Text('恢复原路'),
+                  );
+                },
               ),
               _trashButton(item),
             ],

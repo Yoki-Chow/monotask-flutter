@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -105,20 +106,48 @@ class _ArchivePageState extends State<ArchivePage> {
   /// 全量归档（快照缓存供懒加载判断）。
   List<TaskItem> _allItems = const <TaskItem>[];
 
+  /// 原路恢复。循环旧实例按序列规则恢复（AC-ARC-7）：序列末端成功，更早
+  /// 实例被拒 → 跳过并在结果提示里点名（UX-ARC-7 / UI-ARC-8）。
+  /// 批量先按选中时点的状态统一判定可恢复性再逐条执行：若恢复完末端再判
+  /// 更早实例，末端回活跃会让更早实例「变成」序列末端，整链被逐环回卷，
+  /// 与判据「1 被跳过且结果里点名」不符（2026-12-07 实机复现过该回卷）。
   Future<void> _restore(List<TaskItem> items) async {
+    final skipped = <String>[];
+    final restoreables = <TaskItem>[];
     for (final item in items) {
-      await _ts.restore(item.id);
+      try {
+        if (await _ts.recurringRestoreBlocked(item.id)) {
+          skipped.add(item.title);
+          continue;
+        }
+      } catch (_) {
+        skipped.add(item.title);
+        continue;
+      }
+      restoreables.add(item);
+    }
+    var restored = 0;
+    for (final item in restoreables) {
+      try {
+        await _ts.restore(item.id);
+        restored++;
+      } catch (_) {
+        skipped.add(item.title);
+      }
     }
     if (!mounted) return;
     setState(() {
       _selected.clear();
-      if (items.length == 1) {
+      if (skipped.isEmpty && items.length == 1) {
         final item = items.first;
         _toastTitle = '已恢复到「${_kindLabel(item.kind)}」';
         _toastDesc = '${item.title} · 原路恢复';
-      } else {
+      } else if (skipped.isEmpty) {
         _toastTitle = '已恢复 ${items.length} 条';
         _toastDesc = '批量原路恢复';
+      } else {
+        _toastTitle = '已恢复 $restored 条，${skipped.length} 条未能恢复';
+        _toastDesc = '不可恢复：${skipped.join('、')}';
       }
     });
     _toastTimer?.cancel();
@@ -126,6 +155,11 @@ class _ArchivePageState extends State<ArchivePage> {
       if (mounted) setState(() => _toastTitle = null);
     });
   }
+
+  /// 循环旧实例且不是序列末端（spawnedFromID 指向它的 active 后继不是恰一条）
+  /// → 恢复被序列规则拒绝，恢复控件置灰禁用（UI-ARC-4）。
+  bool _restoreBlocked(TaskItem item, Map<String, int> successorCounts) =>
+      item.recurrenceDays != null && (successorCounts[item.id] ?? 0) != 1;
 
   String _kindLabel(Kind kind) => switch (kind) {
         Kind.action => '行动',
@@ -218,13 +252,22 @@ class _ArchivePageState extends State<ArchivePage> {
                 final visible = _allItems.take(_visibleCount).toList();
                 return Stack(
                   children: [
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: _listCard(theme, visible)),
-                        const SizedBox(width: AppTokens.space4),
-                        _statsCard(theme, all),
-                      ],
+                    StreamBuilder<Map<String, int>>(
+                      stream: widget.db.watchActiveSuccessorCounts(),
+                      builder: (context, counts) {
+                        final successorCounts =
+                            counts.data ?? const <String, int>{};
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _listCard(theme, visible, successorCounts),
+                            ),
+                            const SizedBox(width: AppTokens.space4),
+                            _statsCard(theme, all),
+                          ],
+                        );
+                      },
                     ),
                     if (_toastTitle != null)
                       Positioned(
@@ -257,7 +300,11 @@ class _ArchivePageState extends State<ArchivePage> {
         ArchiveSort.nameAsc => a.title.compareTo(b.title),
       };
 
-  Widget _listCard(ShadThemeData theme, List<TaskItem> visible) {
+  Widget _listCard(
+    ShadThemeData theme,
+    List<TaskItem> visible,
+    Map<String, int> successorCounts,
+  ) {
     final colors = theme.colorScheme;
     return Container(
       key: const Key('archiveCard'),
@@ -292,6 +339,10 @@ class _ArchivePageState extends State<ArchivePage> {
                             selected: _selected.contains(item.id),
                             kindColor: _kindColor(colors, item.kind),
                             kindLabel: _kindLabel(item.kind),
+                            restoreBlocked: _restoreBlocked(
+                              item,
+                              successorCounts,
+                            ),
                             onToggle: () => setState(() {
                               _selected.contains(item.id)
                                   ? _selected.remove(item.id)
@@ -310,6 +361,10 @@ class _ArchivePageState extends State<ArchivePage> {
                             selected: _selected.contains(item.id),
                             kindColor: _kindColor(colors, item.kind),
                             kindLabel: _kindLabel(item.kind),
+                            restoreBlocked: _restoreBlocked(
+                              item,
+                              successorCounts,
+                            ),
                             onToggle: () => setState(() {
                               _selected.contains(item.id)
                                   ? _selected.remove(item.id)
@@ -453,11 +508,14 @@ class _ArchivePageState extends State<ArchivePage> {
 
 /// 归档行（11 p00 366,248）：多选圈 + 类型 + 标题 + 完成了 MM-dd + 原路恢复。
 /// 点标题打开详情面板（UI-SHELL-6）；选择圈与「原路恢复」不触发。
+/// 循环旧实例的恢复控件按序列规则置灰禁用并挂「已有后续实例」提示
+///（UI-ARC-4，AC-ARC-7）；序列末端的控件可用。
 class _ArchiveRow extends StatelessWidget {
   final TaskItem item;
   final bool selected;
   final Color? kindColor;
   final String kindLabel;
+  final bool restoreBlocked;
   final VoidCallback onToggle;
   final VoidCallback onRestore;
   final void Function(String itemId)? onOpenDetail;
@@ -467,6 +525,7 @@ class _ArchiveRow extends StatelessWidget {
     required this.selected,
     required this.kindColor,
     required this.kindLabel,
+    required this.restoreBlocked,
     required this.onToggle,
     required this.onRestore,
     this.onOpenDetail,
@@ -479,6 +538,20 @@ class _ArchiveRow extends StatelessWidget {
     final d = DateTime.fromMillisecondsSinceEpoch(item.updatedAt);
     final doneAt =
         '${d.month}-${d.day.toString().padLeft(2, '0')}';
+    // UI-ARC-4：循环旧实例非序列末端时恢复控件置灰禁用 + tooltip「已有后续实例」。
+    final restoreControl = GestureDetector(
+      key: Key('archive-restore-${item.id}'),
+      behavior: HitTestBehavior.opaque,
+      onTap: restoreBlocked ? null : onRestore,
+      child: Text(
+        '原路恢复',
+        style: theme.textTheme.small.copyWith(
+          color: restoreBlocked
+              ? colors.custom['textFaint']
+              : colors.mutedForeground,
+        ),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
@@ -537,17 +610,14 @@ class _ArchiveRow extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 20),
-          GestureDetector(
-            key: Key('archive-restore-${item.id}'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onRestore,
-            child: Text(
-              '原路恢复',
-              style: theme.textTheme.small.copyWith(
-                color: colors.mutedForeground,
-              ),
-            ),
-          ),
+          if (restoreBlocked)
+            Tooltip(
+              message: '已有后续实例',
+              waitDuration: const Duration(milliseconds: 300),
+              child: restoreControl,
+            )
+          else
+            restoreControl,
         ],
       ),
     );

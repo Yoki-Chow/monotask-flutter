@@ -841,4 +841,102 @@ void main() {
     await settle(tester);
     await shot(tester, 'actions-14-undo-bar-after-restart');
   });
+
+  /// 造一条循环 7 天的行动（用户路径：新建 → 详情「设为今天」→ 循环行改 7）。
+  /// 返回旧实例 id；后继实例靠 spawnedFromID 二开库定位。
+  Future<String> newRecurring7(WidgetTester tester, String title) async {
+    await newItem(tester, title);
+    final id = await idOf(title, Kind.action);
+    await ensureRowVisible(tester, id);
+    await tapAndWait(tester, find.byKey(Key('task-row-$id')));
+    await settle(tester);
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('设为今天'),
+      ),
+    );
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detailRecurrenceEdit')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('recurrence-input')), '7');
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('recurrence-confirm')));
+    await waitUntilGone(tester, find.byKey(const Key('recurrence-input')));
+    await tapAndWait(tester, find.byKey(const Key('detail-panel-close')));
+    await settle(tester);
+    final db = await openDb();
+    final row = await db.taskItemById(id);
+    await db.close();
+    expect(row!.recurrenceDays, 7, reason: '循环天数落库');
+    expect(row.scheduledAt, isNotNull, reason: '循环锚定日程');
+    return id;
+  }
+
+  /// spawnedFromID 指向 [id] 且 active 的后继实例 id（恰一条）。
+  Future<String> activeSuccessorOf(String id) async {
+    final db = await openDb();
+    final rows = await db.customSelect(
+      "SELECT id FROM task_items "
+      "WHERE spawnedFromID = ? AND status = 'active'",
+      variables: [Variable.withString(id)],
+    ).get();
+    await db.close();
+    expect(rows, hasLength(1), reason: 'AC-ACT-4 恰好物化一个后继实例');
+    return rows.single.data['id'] as String;
+  }
+
+  testWidgets('AC-ACT-8：循环序列补偿——整批撤销把序列末端实例回未完成、后继软删进回收站；更早实例不在本批不被撤销', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 链条 i1 → i2 → i3：分两批各完成一次（每批各自过撤销窗口到提交点）。
+    final i1 = await newRecurring7(tester, '序列补偿链条');
+    await selectOnly(tester, {i1});
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await settle(tester);
+    final i2 = await activeSuccessorOf(i1);
+
+    // 第二批：完成后 i2 也到提交点，物化 i3。整批撤销入口指向上一次（完成 i2）。
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await selectOnly(tester, {i2});
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await settle(tester);
+    final i3 = await activeSuccessorOf(i2);
+    expect(
+      inRoute('actions', find.text('上一次：已完成 1 项 · 撤销')),
+      findsOneWidget,
+      reason: 'UI-ACT-7 整批撤销条指向上一次批量操作',
+    );
+
+    // 撤销 2（序列末端）：i2 回未完成，i3 软删进回收站（系统路径，不弹确认）。
+    await tapAndWait(tester, find.byKey(const Key('batch-undo')));
+    await settle(tester);
+    expect(
+      inRoute('actions', find.textContaining('上一次')),
+      findsNothing,
+      reason: 'UX-ACT-11 撤销后入口消失',
+    );
+
+    final db = await openDb();
+    final r1 = await db.taskItemById(i1);
+    final r2 = await db.taskItemById(i2);
+    final r3 = await db.taskItemById(i3);
+    await db.close();
+    expect(r1!.status.name, 'archived',
+        reason: 'AC-ACT-8 更早实例不在本批，撤销入口已消失，保持归档');
+    expect(r2!.status.name, 'active', reason: 'AC-ACT-8 撤销 2 后 2 回未完成');
+    expect(r2.archivedAt, isNull, reason: '补偿清归档时间');
+    expect(r2.spawnedFromID, i1, reason: 'P10 验收：二开库断言前驱指针');
+    expect(r3!.status.name, 'trashed', reason: 'AC-ACT-8 3 进回收站（系统回滚）');
+    expect(r3.statusBeforeTrash, 'active', reason: '回收站内可恢复');
+    expect(r3.spawnedFromID, i2, reason: 'P10 验收：二开库断言前驱指针');
+    await shot(tester, 'actions-15-sequence-undo');
+  });
 }

@@ -321,6 +321,22 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// active 后继计数（spawnedFromID → 条数）。归档序列末端判定用
+  ///（AC-ARC-7 / UI-ARC-4：恰一条的循环旧实例才可恢复）。
+  Stream<Map<String, int>> watchActiveSuccessorCounts() {
+    return customSelect(
+      'SELECT spawnedFromID, COUNT(*) AS n FROM task_items '
+      "WHERE spawnedFromID IS NOT NULL AND status = 'active' "
+      'GROUP BY spawnedFromID',
+      readsFrom: {taskItems},
+    ).watch().map(
+          (rows) => {
+            for (final r in rows)
+              r.data['spawnedFromID']! as String: r.data['n']! as int,
+          },
+        );
+  }
+
   /// 回收站（boxes.md：全局唯一入口在沉淀页）。
   Stream<List<TaskItem>> watchTrashed() {
     final q = select(taskItems)

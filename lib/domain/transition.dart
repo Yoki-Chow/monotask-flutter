@@ -286,8 +286,15 @@ class TransitionService {
   }
 
   /// 恢复：archived → 原盒子原挂载（kind/parentID 归档期间不动，原路回 active）。
+  /// 循环旧实例按序列规则恢复（AC-ARC-7 / actions.md complete-hold）：序列末端
+  /// 可恢复（同 [undoRecurringComplete]：本实例回 active，后继软删进回收站）；
+  /// 更早实例不可恢复，抛 StateError 由调用方拒绝 / 跳过并点名。
   Future<TaskItem> restore(String id) async {
     await db.ensureReady();
+    final existing = await db.taskItemById(id);
+    if (existing != null && existing.recurrenceDays != null) {
+      return undoRecurringComplete(id);
+    }
     return db.transaction(() async {
       final item = await _reload(id);
       if (item.status != Status.archived) {
@@ -329,6 +336,26 @@ class TransitionService {
     });
   }
 
+  /// 归档里循环旧实例的恢复是否被序列规则拒绝（UI-ARC-4 禁用态的判定来源）：
+  /// 序列末端（spawnedFromID 指向它的 active 后继恰一条）可恢复；更早实例、
+  /// 后继已结清、回收站恢复造成的双活跃 zombie 都被拒绝。非循环条目恒为 false。
+  Future<bool> recurringRestoreBlocked(String id) async {
+    await db.ensureReady();
+    final item = await db.taskItemById(id);
+    if (item == null || item.recurrenceDays == null) return false;
+    return (await _activeSuccessors(id)).length != 1;
+  }
+
+  /// spawnedFromID 指向 [id] 且仍为 active 的后继实例。
+  Future<List<TaskItem>> _activeSuccessors(String id) =>
+      (db.select(db.taskItems)
+            ..where(
+              (t) =>
+                  t.spawnedFromID.equals(id) &
+                  t.status.equalsValue(Status.active),
+            ))
+          .get();
+
   /// 循环实例的完成补偿（actions.md 序列规则）：只有序列末端可补偿——
   /// 「序列末端」= spawnedFromID 指向它的后继实例仍为 active。补偿 = 本实例
   /// 回 active（清归档时间），后继软删进回收站（系统回滚，不经用户确认，
@@ -342,14 +369,7 @@ class TransitionService {
       if (item.recurrenceDays == null) {
         throw StateError('undoRecurringComplete only for recurring instances');
       }
-      final successors =
-          await (db.select(db.taskItems)
-                ..where(
-                  (t) =>
-                      t.spawnedFromID.equals(id) &
-                      t.status.equalsValue(Status.active),
-                ))
-              .get();
+      final successors = await _activeSuccessors(id);
       if (successors.length != 1) {
         throw StateError(
           'undoRecurringComplete: $id is not a sequence end '

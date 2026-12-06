@@ -188,6 +188,102 @@ void main() {
     expect(tagRows.map((r) => r.read<String>('tagID')), ['tag-1']);
   });
 
+  /// 循环链上某实例当前 active 后继的 id（恰一条时）。
+  Future<String> activeSuccessorIdOf(String id) async {
+    final rows = await db.customSelect(
+      "SELECT id FROM task_items WHERE spawnedFromID = ? AND status = 'active'",
+      variables: [drift.Variable.withString(id)],
+    ).get();
+    return rows.single.read<String>('id');
+  }
+
+  /// 造一条 r-1 → s1 → s2 的循环链（各完成一次，s2 仍 active）。
+  Future<(String, String, String)> seedRecurringChain() async {
+    final first = await seedItem(
+      id: 'r-1',
+      kind: Kind.action,
+      status: Status.active,
+      scheduledAt: now,
+      recurrenceDays: 7,
+    );
+    await tx.complete(first.id);
+    final second = await activeSuccessorIdOf(first.id);
+    await tx.complete(second);
+    final third = await activeSuccessorIdOf(second);
+    return (first.id, second, third);
+  }
+
+  test('restore recurring: 序列末端可恢复，后继软删进回收站（AC-ARC-7）', () async {
+    final (first, second, third) = await seedRecurringChain();
+
+    // 此时 first、second 都 archived，third active。补偿 second（序列末端）。
+    final restored = await tx.restore(second);
+
+    expect(restored.status, Status.active, reason: '序列末端恢复回活跃');
+    expect(restored.archivedAt, isNull, reason: '恢复清归档时间');
+    expect(restored.recurrenceDays, 7);
+    final succAfter = await db.taskItemById(third);
+    expect(succAfter!.status, Status.trashed, reason: '后继实例软删进回收站（系统回滚）');
+    expect(succAfter.statusBeforeTrash, 'active', reason: '回收站内按现有规则可恢复');
+    expect(succAfter.trashedAt, now);
+    final firstAfter = await db.taskItemById(first);
+    expect(firstAfter!.status, Status.archived, reason: '更早实例不受影响');
+  });
+
+  test('restore recurring: 更早实例不可恢复被拒绝，链条状态不变（AC-ARC-7）', () async {
+    final (first, second, third) = await seedRecurringChain();
+
+    await expectLater(
+      tx.restore(first),
+      throwsA(isA<StateError>()),
+      reason: 'first 的后继 second 是 archived，不是序列末端',
+    );
+    expect((await db.taskItemById(first))!.status, Status.archived);
+    expect((await db.taskItemById(second))!.status, Status.archived);
+    expect((await db.taskItemById(third))!.status, Status.active);
+  });
+
+  test('undoRecurringComplete: 更早实例（无 active 后继）不可补偿被拒绝', () async {
+    final (first, second, third) = await seedRecurringChain();
+
+    await expectLater(
+      tx.undoRecurringComplete(first),
+      throwsA(isA<StateError>()),
+      reason: 'AC-ACT-8：撤销 1 被拒绝（序列末端是 third）',
+    );
+    expect((await db.taskItemById(first))!.status, Status.archived);
+    expect((await db.taskItemById(third))!.status, Status.active);
+  });
+
+  test('restore recurring: 双活跃后继（zombie）不可恢复', () async {
+    final first = await seedItem(
+      id: 'r-1',
+      kind: Kind.action,
+      status: Status.archived,
+      scheduledAt: now,
+      recurrenceDays: 7,
+    );
+    // 前置直写（非用户路径）：回收站恢复软删后继造成的双活跃 zombie。
+    for (final id in ['z-1', 'z-2']) {
+      await db.into(db.taskItems).insert(
+        TaskItemsCompanion.insert(
+          id: id,
+          kind: Kind.action,
+          title: 'T-$id',
+          status: Status.active,
+          scheduledAt: drift.Value(now),
+          recurrenceDays: drift.Value(7),
+          spawnedFromID: drift.Value(first.id),
+          hlc: db.hlcClock.tick().value,
+          updatedAt: now,
+        ),
+      );
+    }
+
+    await expectLater(tx.restore(first.id), throwsA(isA<StateError>()));
+    expect((await db.taskItemById(first.id))!.status, Status.archived);
+  });
+
   test('classify to project action rejects non-project target', () async {
     final notAProject = await seedItem(id: 'plain-1', kind: Kind.action, status: Status.active);
     final item = await seedItem(id: 'inbox-1');
