@@ -2,8 +2,8 @@
 // 判据来源：docs/features/settings.md（AC-SET-n）、docs/ux/settings.md（UX-SET-n）、
 // docs/ui/windows/settings.md（UI-SET-n：两栏几何、分类项、卡与行、组标签、色值、文案）。
 // 工作包 .trae/prompts/windows-code/03-settings-page.md：PR1 两栏布局 → PR2 返回与搜索
-// → PR3 短枚举换下拉。快捷键分类随 P5 落地，本文件不含。
-// P8 追加：AC-SET-2（垃圾箱自动清理起算门控）与起算时刻记法（UX-SET-4）。
+// → PR3 短枚举换下拉。P8 追加：AC-SET-2（垃圾箱自动清理起算门控）与起算时刻
+// 记法（UX-SET-4）。P5 落地快捷键分类（UI-SET-11/12、UX-SET-10、AC-SET-7/8）。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module settings
 import 'dart:math' as math;
 
@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
 import 'package:monotask/domain/transition.dart';
+import 'package:monotask/platform/quick_entry_hotkey.dart';
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -707,10 +708,10 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('settings-category-appearance')), findsNothing);
 
-    // AC-SET-11：清空恢复完整分类列表
+    // AC-SET-11：清空恢复完整分类列表（七分类，P5 起含快捷键）
     await tester.enterText(find.byKey(const Key('settingsSearchInput')), '');
     await settle(tester);
-    for (final id in ['appearance', 'collect', 'reviewArchive', 'dataExport', 'general', 'tags']) {
+    for (final id in ['appearance', 'collect', 'reviewArchive', 'dataExport', 'shortcuts', 'general', 'tags']) {
       expect(find.byKey(Key('settings-category-$id')), findsOneWidget);
     }
     expect(find.text('没有匹配的设置'), findsNothing);
@@ -841,5 +842,173 @@ void main() {
     final db = await openDb();
     expect(await db.taskItemById(probeId), isNotNull);
     await db.close();
+  });
+
+  // ---- P5 快捷键（docs/ui/windows/settings.md UI-SET-11/12、features AC-SET-7/8）----
+  // 真实 OS 注册在集成测试里生效（main.dart enable 单例）；「App 未聚焦时的物理
+  // 按键」驱动不了，触发取证用 debugPostWmHotkey（与 OS 同一投递→派发→回调路径），
+  // 物理按键留 Release 人工（地图如实登记）。
+
+  testWidgets('UI-SET-11：快捷键分类「快速入口」行：说明、默认组合按钮；已是默认时无「恢复默认」', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await openCategory(tester, 'shortcuts');
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('settings-row-quickEntryHotkey')),
+        matching: find.text('快速入口'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('在任何应用中按下即可打开收集'), findsOneWidget);
+    expect(find.text('Ctrl + Alt + Space'), findsOneWidget,
+        reason: '按钮显示当前组合（默认）');
+    expect(find.byKey(const Key('hotkeyReset')), findsNothing,
+        reason: 'UI-SET-11 已是默认组合时不渲染「恢复默认」');
+    await shot(tester, 'settings-10-shortcuts-default');
+  });
+
+  testWidgets('AC-SET-7 + UX-SET-10：改绑 Ctrl+Shift+J 立即生效并持久化，OS 层新组合被持、原组合释放；触发回调直达收集；恢复默认', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await openCategory(tester, 'shortcuts');
+
+    // 录制 Ctrl+Shift+J（UI-SET-11：按出合法组合立即保存并生效）
+    await tester.tap(find.byKey(const Key('hotkeyRecord')));
+    await settle(tester);
+    expect(find.text('按下新的组合键…'), findsOneWidget);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+
+    expect(find.text('Ctrl + Shift + J'), findsOneWidget);
+    expect(find.byKey(const Key('hotkeyReset')), findsOneWidget,
+        reason: '不再是默认组合后渲染「恢复默认」');
+    final db = await openDb();
+    expect(await db.metaGet(QuickEntryHotkey.metaKey), 'ctrl+shift+j',
+        reason: 'AC-SET-7 组合持久化到 local_meta');
+    await db.close();
+
+    // OS 层生效证据：新组合已被 App 持有（第三方注册被拒，无可注销），原组合已释放。
+    expect(
+      probeRegisterHotkey(hkModControl | hkModShift, 0x4A),
+      isFalse,
+      reason: 'AC-SET-7 新组合 Ctrl+Shift+J 已被 App 注册（VK_J=0x4A）',
+    );
+    expect(
+      probeRegisterHotkey(hkModControl | hkModAlt, 0x20),
+      isTrue,
+      reason: 'AC-SET-7 原组合 Ctrl+Alt+Space 已释放（第三方可注册）',
+    );
+    expect(probeUnregisterHotkey(), isTrue);
+
+    // 改绑后的组合触发回调：直达收集录入并聚焦标题（AC-SET-7 行为半程）。
+    expect(QuickEntryHotkey.instance.registered, 'ctrl+shift+j');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape); // 确保不在录制态
+    await settle(tester);
+    expect(QuickEntryHotkey.instance.debugPostWmHotkey(), isTrue);
+    final focused = await waitForForegroundOurs();
+    await settle(tester);
+    expect(focused, isTrue, reason: '窗口到前台');
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
+    expect(
+      tester.widget<ShadInput>(find.byKey(const Key('titleField'))).focusNode!.hasFocus,
+      isTrue,
+    );
+    await shot(tester, 'settings-11-rebound-trigger');
+
+    // 回设置恢复默认；恢复后原组合重新被持、Ctrl+Shift+J 释放。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await settle(tester);
+    await openCategory(tester, 'shortcuts');
+    await tapAndWait(tester, find.byKey(const Key('hotkeyReset')));
+    await settle(tester);
+    expect(find.text('Ctrl + Alt + Space'), findsOneWidget);
+    final db2 = await openDb();
+    expect(await db2.metaGet(QuickEntryHotkey.metaKey), 'ctrl+alt+space',
+        reason: 'AC-SET-7 重启保持的持久化层：meta 已写回默认');
+    await db2.close();
+    expect(
+      probeRegisterHotkey(hkModControl | hkModShift, 0x4A),
+      isTrue,
+      reason: '恢复默认后 Ctrl+Shift+J 释放',
+    );
+    expect(probeUnregisterHotkey(), isTrue);
+    await shot(tester, 'settings-12-shortcuts-reset');
+  });
+
+  testWidgets('AC-SET-8 + UI-SET-12：被其他应用占用的组合不保存，toast 提示，原组合保持可用（前置：本进程 FFI 占用）', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await openCategory(tester, 'shortcuts');
+
+    // 前置：模拟其他应用已注册 Ctrl+Shift+F2（VK_F2=0x71）。
+    expect(
+      probeRegisterHotkey(hkModControl | hkModShift, 0x71),
+      isTrue,
+      reason: '前置直写：测试进程占住 Ctrl+Shift+F2',
+    );
+    addTearDown(probeUnregisterHotkey);
+
+    await tester.tap(find.byKey(const Key('hotkeyRecord')));
+    await settle(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f2);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+
+    expect(find.text('快捷键设置失败'), findsOneWidget, reason: 'UI-SET-12 toast');
+    expect(find.text('该组合已被占用，请换一个组合'), findsOneWidget);
+    final db = await openDb();
+    expect(await db.metaGet(QuickEntryHotkey.metaKey), 'ctrl+alt+space',
+        reason: 'AC-SET-8 被占用组合不保存，meta 保持上一条改绑还原后的默认');
+    await db.close();
+    expect(find.text('Ctrl + Alt + Space'), findsOneWidget,
+        reason: 'UI-SET-12 原组合保持可用（按钮仍显示）');
+    expect(
+      QuickEntryHotkey.instance.registered,
+      'ctrl+alt+space',
+      reason: 'AC-SET-8 原组合仍在 OS 层注册',
+    );
+    expect(probeUnregisterHotkey(), isTrue);
+    await shot(tester, 'settings-13-shortcuts-occupied');
+  });
+
+  testWidgets('UI-SET-12：录制不含修饰键的组合出 caption 提示不保存；Esc 退出保持原组合', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await openCategory(tester, 'shortcuts');
+
+    await tester.tap(find.byKey(const Key('hotkeyRecord')));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await settle(tester);
+    expect(find.text('需要至少一个修饰键加一个普通键'), findsOneWidget,
+        reason: 'UI-SET-12 caption 灰字提示');
+    final db = await openDb();
+    expect(await db.metaGet(QuickEntryHotkey.metaKey), 'ctrl+alt+space',
+        reason: '不保存（meta 保持默认）');
+    await db.close();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.text('需要至少一个修饰键加一个普通键'), findsNothing, reason: '退出录制后提示消失');
+    expect(find.text('Ctrl + Alt + Space'), findsOneWidget, reason: '保持原组合');
+    expect(
+      QuickEntryHotkey.instance.registered,
+      'ctrl+alt+space',
+      reason: '录制期间临时注销，Esc 后恢复注册',
+    );
   });
 }

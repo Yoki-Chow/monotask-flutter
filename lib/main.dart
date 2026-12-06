@@ -13,6 +13,7 @@ import 'db/seed.dart';
 import 'domain/markdown_exporter.dart';
 import 'domain/review_reminder.dart';
 import 'notifications/review_notification_channels.dart';
+import 'platform/quick_entry_hotkey.dart';
 import 'ui/app_shell.dart';
 import 'ui/prototype/android_shell_prototype.dart';
 import 'ui/theme.dart';
@@ -76,6 +77,15 @@ Future<void> main(List<String> args) async {
     channel: LocalNotifierChannel(),
   );
   await reminder.checkOnce();
+
+  // 全局快速入口（UX-COL-2 / AC-SET-7）：按 local_meta 注册，没有就落默认组合。
+  // 只在真实进程里启用；主机 widget 测试不经 main()，不会发生系统级注册。
+  final hotkey = QuickEntryHotkey.instance;
+  hotkey.enable();
+  hotkey.apply(
+    await db.metaGet(QuickEntryHotkey.metaKey) ??
+        QuickEntryHotkey.defaultComboEncoded,
+  );
 
   runApp(
     MonotaskApp(

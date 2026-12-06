@@ -12,6 +12,7 @@ import '../../domain/app_clock.dart';
 import '../../domain/defaults.dart';
 import '../../domain/markdown_exporter.dart';
 import '../../domain/tag_service.dart';
+import '../../platform/quick_entry_hotkey.dart';
 import '../shared/controls.dart';
 import '../shared/states.dart';
 import '../tokens.dart';
@@ -31,6 +32,7 @@ const _hintContinuousCapture = '开启后提交不收起面板，清空字段继
 const _hintReliefExit = '默认关；开启后收件箱可一键推迟整理';
 const _hintReviewNotify = '送达待 Windows 通知通道决策，随回顾模块落地（DECISIONS.md）';
 const _hintAutoExport = '默认开；当日已导出或未选目录则跳过';
+const _hintQuickEntry = '在任何应用中按下即可打开收集';
 
 /// 搜索登记（UI-SET-14）：标题与说明都不区分大小写地参与匹配。
 class _SearchEntry {
@@ -51,11 +53,12 @@ const _searchEntries = <_SearchEntry>[
   _SearchEntry(SettingsCategoryId.reviewArchive, 'settings-row-trashCycle', '垃圾箱清理周期', ''),
   _SearchEntry(SettingsCategoryId.dataExport, 'settings-row-exportDir', '导出目录', ''),
   _SearchEntry(SettingsCategoryId.dataExport, 'settings-row-autoExport', '每日首次启动自动导出', _hintAutoExport),
+  _SearchEntry(SettingsCategoryId.shortcuts, 'settings-row-quickEntryHotkey', '快速入口', _hintQuickEntry),
   _SearchEntry(SettingsCategoryId.general, 'settings-row-version', '版本', ''),
   _SearchEntry(SettingsCategoryId.general, 'settings-row-deviceId', '设备 ID', ''),
 ];
 
-enum SettingsCategoryId { appearance, collect, reviewArchive, dataExport, general, tags }
+enum SettingsCategoryId { appearance, collect, reviewArchive, dataExport, shortcuts, general, tags }
 
 class _CategorySpec {
   final SettingsCategoryId id;
@@ -64,15 +67,29 @@ class _CategorySpec {
   const _CategorySpec(this.id, this.label, this.icon);
 }
 
-/// 七分类里的「快捷键」随 P5 落地，这里先出其余六个（UI-SET-1）。
-const _categories = <_CategorySpec>[
-  _CategorySpec(SettingsCategoryId.appearance, '外观', LucideIcons.palette),
-  _CategorySpec(SettingsCategoryId.collect, '收集', LucideIcons.inbox),
-  _CategorySpec(SettingsCategoryId.reviewArchive, '回顾与归档', LucideIcons.history),
-  _CategorySpec(SettingsCategoryId.dataExport, '数据与导出', LucideIcons.download),
-  _CategorySpec(SettingsCategoryId.general, '通用', LucideIcons.settings),
-  _CategorySpec(SettingsCategoryId.tags, '标签管理', LucideIcons.tag),
+/// 快捷键只在 Windows 与 Mac 渲染（UI-SET-1 / features/settings.md Gotchas）。
+bool get shortcutsSupported =>
+    Platform.isWindows || Platform.isMacOS;
+
+/// 七分类（UI-SET-1）：快捷键分类仅 Windows 与 Mac。
+List<_CategorySpec> get _visibleCategories => [
+  const _CategorySpec(SettingsCategoryId.appearance, '外观', LucideIcons.palette),
+  const _CategorySpec(SettingsCategoryId.collect, '收集', LucideIcons.inbox),
+  const _CategorySpec(SettingsCategoryId.reviewArchive, '回顾与归档', LucideIcons.history),
+  const _CategorySpec(SettingsCategoryId.dataExport, '数据与导出', LucideIcons.download),
+  if (shortcutsSupported)
+    const _CategorySpec(SettingsCategoryId.shortcuts, '快捷键', LucideIcons.keyboard),
+  const _CategorySpec(SettingsCategoryId.general, '通用', LucideIcons.settings),
+  const _CategorySpec(SettingsCategoryId.tags, '标签管理', LucideIcons.tag),
 ];
+
+/// 搜索登记（UI-SET-14）：标题与说明都不区分大小写地参与匹配；
+/// 非桌面平台不登记快捷键条目。
+List<_SearchEntry> get _searchableEntries => shortcutsSupported
+    ? _searchEntries
+    : _searchEntries
+        .where((e) => e.category != SettingsCategoryId.shortcuts)
+        .toList();
 
 class SettingsPage extends StatefulWidget {
   final AppDatabase db;
@@ -93,6 +110,9 @@ class SettingsPage extends StatefulWidget {
   /// 由壳层给（路由栈在壳层手里）；null 时按钮禁用（golden 单渲染页面）。
   final VoidCallback? onBack;
 
+  /// 全局快速入口服务（UI-SET-11/12 改绑）；测试注入假件，缺省走单例。
+  final QuickEntryHotkey? hotkey;
+
   const SettingsPage({
     super.key,
     required this.db,
@@ -101,6 +121,7 @@ class SettingsPage extends StatefulWidget {
     this.runExport,
     this.writeMeta,
     this.onBack,
+    this.hotkey,
   });
 
   @override
@@ -116,6 +137,11 @@ class _FailedSave {
 class _SettingsPageState extends State<SettingsPage> {
   late final TagService _tags = TagService(widget.db);
   _FailedSave? _failed;
+
+  /// UI-SET-12：组合被占用时的 toast 文案标记；null = 不显示。
+  bool _hotkeyOccupied = false;
+
+  QuickEntryHotkey get _hotkey => widget.hotkey ?? QuickEntryHotkey.instance;
 
   /// 每次进入设置落在外观（features/settings.md 导航与搜索）。
   SettingsCategoryId _selected = SettingsCategoryId.appearance;
@@ -134,7 +160,7 @@ class _SettingsPageState extends State<SettingsPage> {
   List<_SearchEntry> get _results {
     final q = _query.trim().toLowerCase();
     if (q.isEmpty) return const [];
-    return _searchEntries
+    return _searchableEntries
         .where((e) =>
             e.title.toLowerCase().contains(q) ||
             e.description.toLowerCase().contains(q))
@@ -299,6 +325,17 @@ class _SettingsPageState extends State<SettingsPage> {
               onRetry: _retryFailed,
               onClose: () => setState(() => _failed = null),
             ),
+          )
+        else if (_hotkeyOccupied)
+          Positioned(
+            right: AppTokens.pagePaddingHorizontal,
+            bottom: AppTokens.space4,
+            child: AppToast(
+              keyName: 'hotkeyOccupied',
+              title: '快捷键设置失败',
+              description: '该组合已被占用，请换一个组合',
+              onClose: () => setState(() => _hotkeyOccupied = false),
+            ),
           ),
       ],
     );
@@ -348,7 +385,7 @@ class _SettingsPageState extends State<SettingsPage> {
       return SingleChildScrollView(
         child: Column(
           children: [
-            for (final spec in _categories)
+            for (final spec in _visibleCategories)
               _CategoryItem(
                 keyName: spec.id.name,
                 icon: spec.icon,
@@ -395,8 +432,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget _resultItem(_SearchEntry entry, {required bool selected}) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    final categoryLabel =
-        _categories.firstWhere((c) => c.id == entry.category).label;
+    final categoryLabel = _visibleCategories
+        .firstWhere((c) => c.id == entry.category)
+        .label;
     return Semantics(
       button: true,
       selected: selected,
@@ -627,6 +665,10 @@ class _SettingsPageState extends State<SettingsPage> {
               hint: '默认开；当日已导出或未选目录则跳过',
             ),
           ], keyName: 'dataExport'),
+        ]);
+      case SettingsCategoryId.shortcuts:
+        return _page('快捷键', [
+          _card([_quickEntryRow()], keyName: 'shortcuts'),
         ]);
       case SettingsCategoryId.general:
         return _page('通用', [
@@ -1024,6 +1066,44 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  // —— 快捷键（UI-SET-11 / UI-SET-12）——
+
+  /// 「快速入口」行：左标签与说明，右描边按钮显示当前组合；行尾「恢复默认」
+  /// 仅在当前不是默认组合时渲染。组合存 local_meta（QuickEntryHotkey.metaKey）。
+  Widget _quickEntryRow() {
+    return FutureBuilder<String?>(
+      future: widget.db.metaGet(QuickEntryHotkey.metaKey),
+      builder: (context, snap) {
+        final encoded = snap.data ?? QuickEntryHotkey.defaultComboEncoded;
+        final combo =
+            HotkeyCombo.tryParse(encoded) ?? HotkeyCombo.defaultCombo;
+        return _row(
+          key: const Key('settings-row-quickEntryHotkey'),
+          title: '快速入口',
+          description: _descText(_hintQuickEntry),
+          control: _QuickEntryRecorder(
+            key: const Key('hotkeyRecorder'),
+            hotkey: _hotkey,
+            combo: combo,
+            isDefault: encoded == QuickEntryHotkey.defaultComboEncoded,
+            /// UI-SET-11/12：合法组合立即生效并保存；返回 false = 被占用，
+            /// 不保存、原组合保持可用（toast 在页面出）。
+            onCapture: (newEncoded) async {
+              final ok = _hotkey.apply(newEncoded);
+              if (!ok) {
+                if (mounted) setState(() => _hotkeyOccupied = true);
+                return false;
+              }
+              await _saveMeta(QuickEntryHotkey.metaKey, newEncoded);
+              if (mounted) setState(() {});
+              return true;
+            },
+          ),
+        );
+      },
+    );
+  }
+
   // —— 标签管理（tags.md UI-TAG-3：分类页内一张卡）——
 
   Widget _tagCard() {
@@ -1265,6 +1345,156 @@ class _CategoryItemState extends State<_CategoryItem> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 录制控件（UI-SET-11 / UI-SET-12）：描边按钮显示当前组合；点按进入录制态
+/// （文案变「按下新的组合键…」，本控件挂焦点消费按键，不传给其他控件）。
+/// 按出合法组合立即回调 [onCapture] 保存生效；组合不含修饰键时按钮下方出
+/// caption 灰字提示、不保存；Esc 退出录制并保持原组合；行尾「恢复默认」
+/// 仅在当前不是默认组合时渲染。
+/// 录制期间临时注销全局热键（suspend），这样原组合也能被录成新组合；
+/// 退出时 resume 恢复原组合、捕获成功则 cancelSuspend 丢弃。
+class _QuickEntryRecorder extends StatefulWidget {
+  final QuickEntryHotkey hotkey;
+  final HotkeyCombo combo;
+  final bool isDefault;
+  final Future<bool> Function(String encoded) onCapture;
+
+  const _QuickEntryRecorder({
+    super.key,
+    required this.hotkey,
+    required this.combo,
+    required this.isDefault,
+    required this.onCapture,
+  });
+
+  @override
+  State<_QuickEntryRecorder> createState() => _QuickEntryRecorderState();
+}
+
+class _QuickEntryRecorderState extends State<_QuickEntryRecorder> {
+  bool _recording = false;
+  bool _invalid = false;
+  final _heldModifiers = <LogicalKeyboardKey>{};
+  final _focus = FocusNode();
+
+  @override
+  void dispose() {
+    if (_recording) widget.hotkey.resume();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _start() {
+    widget.hotkey.suspend();
+    setState(() {
+      _recording = true;
+      _invalid = false;
+      _heldModifiers.clear();
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _focus.requestFocus();
+    });
+  }
+
+  void _stop({required bool keepOriginal}) {
+    if (keepOriginal) {
+      widget.hotkey.resume();
+    } else {
+      widget.hotkey.cancelSuspend();
+    }
+    if (mounted) {
+      _focus.unfocus();
+      setState(() {
+        _recording = false;
+        _invalid = false;
+        _heldModifiers.clear();
+      });
+    }
+  }
+
+  Future<void> _capture(HotkeyCombo combo) async {
+    final encoded = combo.encode();
+    final ok = await widget.onCapture(encoded);
+    _stop(keepOriginal: !ok);
+  }
+
+  /// UI-SET-11：录制态吃掉所有按键（不传给其他控件）；Esc 退出并保持原组合。
+  KeyEventResult _onKey(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      _stop(keepOriginal: true);
+      return KeyEventResult.handled;
+    }
+    if (HotkeyCombo.isModifier(key)) {
+      if (event is KeyDownEvent) _heldModifiers.add(key);
+      if (event is KeyUpEvent) _heldModifiers.remove(key);
+      return KeyEventResult.handled;
+    }
+    if (event is KeyDownEvent) {
+      final combo = HotkeyCombo.fromCapture(_heldModifiers, key);
+      if (combo == null || !combo.isValid) {
+        // UI-SET-12：不含修饰键（或键不可映射）不保存，出提示，继续录制。
+        setState(() => _invalid = true);
+        return KeyEventResult.handled;
+      }
+      _capture(combo);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.handled;
+  }
+
+  Future<void> _reset() async {
+    await widget.onCapture(QuickEntryHotkey.defaultComboEncoded);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    final colors = theme.colorScheme;
+    final button = TopBarButton(
+      keyName: 'hotkeyRecord',
+      label: _recording ? '按下新的组合键…' : widget.combo.label(),
+      onTap: _recording ? null : _start,
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Focus(
+          focusNode: _focus,
+          onKeyEvent: _onKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              button,
+              if (_invalid) ...[
+                const SizedBox(height: 2),
+                Text(
+                  key: const Key('hotkeyModifierHint'),
+                  '需要至少一个修饰键加一个普通键',
+                  style: theme.textTheme.custom['caption']!.copyWith(
+                    color: colors.mutedForeground,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+        if (!widget.isDefault) ...[
+          const SizedBox(width: AppTokens.space2),
+          ShadButton.ghost(
+            key: const Key('hotkeyReset'),
+            height: AppTokens.topBarControlHeight,
+            onPressed: _recording ? null : _reset,
+            child: Text('恢复默认', style: theme.textTheme.small),
+          ),
+        ],
+      ],
     );
   }
 }

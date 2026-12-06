@@ -56,6 +56,9 @@ dependencies:
   # migration_backup.dart 直接 import（迁移备份的版本检查走 sqlite3 而不是文件头字节，
   # WAL 模式下 user_version 的写入可能还在 wal 里，读文件头会拿到旧值）。
   sqlite3: 3.5.2
+  # platform/quick_entry_hotkey.dart 直接 import（全局快捷键 FFI：RegisterHotKey /
+  # message-only 窗口 / calloc，见 2026-12-07 方案实验，.trae/prompts/windows-code/05）。
+  ffi: ^2.2.0
 
 dev_dependencies:
   flutter_test:

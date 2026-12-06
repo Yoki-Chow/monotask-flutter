@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../db/app_database.dart';
 import '../domain/review_reminder.dart';
+import '../platform/quick_entry_hotkey.dart';
 import 'actions/actions_page.dart';
 import 'boxes/archive_page.dart';
 import 'boxes/boxes_page.dart';
@@ -52,6 +53,9 @@ class AppShell extends StatefulWidget {
   /// 设置写入注入点（06 p01 保存失败态；生产走 db.metaSet）。
   final Future<void> Function(String key, String value)? writeMeta;
 
+  /// 全局快速入口服务（UX-COL-2 / AC-COL-7）；测试注入假件，缺省走单例。
+  final QuickEntryHotkey? hotkey;
+
   const AppShell({
     super.key,
     required this.db,
@@ -60,6 +64,7 @@ class AppShell extends StatefulWidget {
     this.runExport,
     this.openDataDir,
     this.writeMeta,
+    this.hotkey,
   });
 
   @override
@@ -81,6 +86,9 @@ class _AppShellState extends State<AppShell> {
 
   final _detailItemId = ValueNotifier<String?>(null);
 
+  /// 全局快速入口服务：壳层直接持单例（测试注入走 [MonotaskApp] → [AppShell]）。
+  QuickEntryHotkey get _hotkey => widget.hotkey ?? QuickEntryHotkey.instance;
+
   @override
   void initState() {
     super.initState();
@@ -88,6 +96,7 @@ class _AppShellState extends State<AppShell> {
     _savedViews.load();
     // 到期提醒通知的点击落点（UX-REV-8）：窗口到前台并进入回顾整页。
     onReviewNotificationActivated = _onReviewNotificationActivated;
+    _hotkey.onTriggered = _onGlobalQuickEntry;
   }
 
   Future<void> _onReviewNotificationActivated() async {
@@ -110,11 +119,25 @@ class _AppShellState extends State<AppShell> {
     if (onReviewNotificationActivated == _onReviewNotificationActivated) {
       onReviewNotificationActivated = null;
     }
+    if (_hotkey.onTriggered == _onGlobalQuickEntry) {
+      _hotkey.onTriggered = null;
+    }
     _detailItemId.dispose();
     _router.dispose();
     _hotkeys.dispose();
     _savedViews.dispose();
     super.dispose();
+  }
+
+  /// 全局快速入口（UX-COL-2 / AC-COL-7）：窗口到前台（未聚焦 / 最小化 /
+  /// 被遮挡都成立），进收集，展开面板并聚焦标题。
+  Future<void> _onGlobalQuickEntry() async {
+    await bringWindowToFront();
+    _router.enter(AppRoute.collect);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // 收集页在本帧重建后才登记 onQuickCapture（didChangeDependencies）。
+      _hotkeys.onQuickCapture?.call();
+    });
   }
 
   /// 折叠开关（侧栏左下角按钮 / Ctrl+B）：翻转当前有效状态；断点自动值作起点。
@@ -321,6 +344,7 @@ class _AppShellState extends State<AppShell> {
           pickDirectory: widget.pickDirectory,
           runExport: widget.runExport,
           writeMeta: widget.writeMeta,
+          hotkey: _hotkey,
           onBack: () {
             // UX-SET-1：返回回到进入设置前的页面；没有上一页时回收集。
             if (_router.canBack) {

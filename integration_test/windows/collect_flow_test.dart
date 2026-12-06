@@ -11,6 +11,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
+import 'package:monotask/platform/quick_entry_hotkey.dart';
 import 'package:monotask/ui/collect/inbox_row.dart';
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
@@ -189,6 +190,61 @@ void main() {
           '壳层根 FocusScope 让焦点不落到壳层之外）。2026-12-06 实机复现过失效，'
           '取证与实验见 features/collect.md Gotchas',
     );
+  });
+
+  testWidgets('AC-COL-7 + UX-COL-2：全局快捷键在未聚焦与最小化时把窗口带到前台，直达收集录入并聚焦标题（post WM_HOTKEY 取证，物理按键留 Release 人工）', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    // 启动即注册默认 Ctrl+Alt+Space（main.dart），启动后面板一律收起（UX-COL-4）。
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
+
+    // 半程 A：未聚焦（测试窗口实测不抢前台）——回调把窗口带到前台、进收集、
+    // 展开面板并聚焦标题。
+    expect(find.byKey(const Key('capturePanel')), findsNothing);
+    expect(QuickEntryHotkey.instance.registered, 'ctrl+alt+space',
+        reason: 'AC-COL-7 启动注册默认组合');
+    expect(QuickEntryHotkey.instance.debugPostWmHotkey(), isTrue);
+    final focusedA = await waitForForegroundOurs();
+    await settle(tester);
+    expect(focusedA, isTrue, reason: 'AC-COL-7 窗口到前台');
+    expect(find.byKey(const Key('route-collect')), findsOneWidget,
+        reason: 'AC-COL-7 直达收集');
+    expect(find.byKey(const Key('capturePanel')), findsOneWidget,
+        reason: 'AC-COL-7 录入展开');
+    expect(
+      tester
+          .widget<ShadInput>(find.byKey(const Key('titleField')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+      reason: 'AC-COL-7 标题获得焦点',
+    );
+    await shot(tester, 'collect-05-quickentry-unfocused');
+
+    // 收起面板，准备最小化半程。
+    await tapAndWait(tester, find.byKey(const Key('collapseCapture')));
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
+
+    // 半程 B：最小化——同一条回调先恢复再前台。
+    minimizeAppWindow();
+    final minimized = await waitForCondition(windowMinimized);
+    expect(minimized, isTrue, reason: '前置：窗口已最小化');
+    expect(QuickEntryHotkey.instance.debugPostWmHotkey(), isTrue);
+    final restored = await waitForCondition(() => !windowMinimized());
+    final focusedB = await waitForForegroundOurs();
+    await settle(tester);
+    expect(restored, isTrue, reason: 'AC-COL-7 最小化被恢复');
+    expect(focusedB, isTrue, reason: 'AC-COL-7 恢复后窗口在前台');
+    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
+    expect(
+      tester
+          .widget<ShadInput>(find.byKey(const Key('titleField')))
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
+    await shot(tester, 'collect-06-quickentry-minimized');
   });
 
   testWidgets('AC-COL-2：只填描述不填标题时，提交不可用', (tester) async {

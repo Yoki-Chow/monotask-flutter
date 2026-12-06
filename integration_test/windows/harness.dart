@@ -1,11 +1,13 @@
 // Windows 桌面端 integration test 公共装配（integration_test/windows/ 各测试共用）。
 // 真实时钟、真实窗口、真实磁盘库（--db= 隔离库），与主机侧 widget 测试的假时钟不同：
 // 禁止 pumpAndSettle，等待一律有界。
+import 'dart:ffi';
 import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart' show NativeDatabase;
+import 'package:ffi/ffi.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,3 +202,92 @@ Future<void> shot(WidgetTester tester, String name) async {
     image.dispose();
   }
 }
+
+// ---- 全局热键取证辅助（AC-COL-7 / AC-SET-7、8）----
+// Win32 只读检查 + 「模拟其他应用占用组合」。App 与测试同进程，前台检查用
+// 进程 id 比对；物理键盘输入不合成（用户可能同时在用本机）。
+
+final DynamicLibrary _user32 = DynamicLibrary.open('user32.dll');
+final DynamicLibrary _kernel32 = DynamicLibrary.open('kernel32.dll');
+
+final int Function(Pointer<Utf16>, Pointer<Utf16>) _findWindow = _user32
+    .lookupFunction<IntPtr Function(Pointer<Utf16>, Pointer<Utf16>),
+        int Function(Pointer<Utf16>, Pointer<Utf16>)>('FindWindowW');
+final int Function() _getCurrentProcessId = _kernel32
+    .lookupFunction<Uint32 Function(), int Function()>('GetCurrentProcessId');
+final int Function() _getForegroundWindow = _user32
+    .lookupFunction<IntPtr Function(), int Function()>('GetForegroundWindow');
+final int Function(int, Pointer<Uint32>) _getWindowThreadProcessId = _user32
+    .lookupFunction<Uint32 Function(IntPtr, Pointer<Uint32>),
+        int Function(int, Pointer<Uint32>)>('GetWindowThreadProcessId');
+final int Function(int) _isIconic = _user32
+    .lookupFunction<Uint8 Function(IntPtr), int Function(int)>('IsIconic');
+final int Function(int, int) _showWindow = _user32
+    .lookupFunction<IntPtr Function(IntPtr, Int32), int Function(int, int)>(
+        'ShowWindow');
+final int Function(int, int, int, int) _probeRegisterHotkeyFn = _user32
+    .lookupFunction<IntPtr Function(IntPtr, IntPtr, Uint32, Uint32),
+        int Function(int, int, int, int)>('RegisterHotKey');
+final int Function(int, int) _probeUnregisterHotkeyFn = _user32
+    .lookupFunction<IntPtr Function(IntPtr, IntPtr), int Function(int, int)>(
+        'UnregisterHotKey');
+
+/// 热键修饰键位（与 Win32 MOD_* 一致）。
+const int hkModAlt = 0x0001;
+const int hkModControl = 0x0002;
+const int hkModShift = 0x0004;
+const int hkModWin = 0x0008;
+
+/// App 主窗口句柄（window_manager 设置的标题「Mono Task」）。
+int appWindowHwnd() =>
+    _findWindow(nullptr, 'Mono Task'.toNativeUtf16());
+
+/// 前台窗口是否属于本进程（App 与测试同进程）。
+bool foregroundIsOurs() {
+  final hwnd = _getForegroundWindow();
+  final pid = calloc<Uint32>();
+  try {
+    _getWindowThreadProcessId(hwnd, pid);
+    return pid.value == _getCurrentProcessId();
+  } finally {
+    calloc.free(pid);
+  }
+}
+
+bool windowMinimized() => _isIconic(appWindowHwnd()) != 0;
+
+/// 最小化 App 窗口（SW_MINIMIZE）。只对取证用例调用。
+void minimizeAppWindow() => _showWindow(appWindowHwnd(), 6);
+
+/// 有界等待前台属于本进程；超时返回 false。
+Future<bool> waitForForegroundOurs({
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (true) {
+    if (foregroundIsOurs()) return true;
+    if (DateTime.now().isAfter(end)) return false;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
+/// 有界等待条件成立；超时返回 false（harness 的 waitFor 需要 finder，这里是
+/// 进程级状态，单独写一份轮询）。
+Future<bool> waitForCondition(
+  bool Function() probe, {
+  Duration timeout = const Duration(seconds: 5),
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (true) {
+    if (probe()) return true;
+    if (DateTime.now().isAfter(end)) return false;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+}
+
+/// 测试进程临时占用一个组合（模拟「其他应用已注册」；NULL 窗口句柄注册到本
+/// 线程，进程退出自动释放）。id 91 任意不冲突。
+bool probeRegisterHotkey(int mods, int vk) =>
+    _probeRegisterHotkeyFn(0, 91, mods, vk) != 0;
+
+bool probeUnregisterHotkey() => _probeUnregisterHotkeyFn(0, 91) != 0;
