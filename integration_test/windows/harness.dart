@@ -5,12 +5,14 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart' show NativeDatabase;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/main.dart' as app;
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadColorScheme, ShadTheme;
 
 /// 初始化 binding。测试文件 main() 开头调用一次。
 IntegrationTestWidgetsFlutterBinding windowsBinding() {
@@ -44,7 +46,17 @@ Directory evidenceDir() => Directory(
 FocusNode? _shellFocus;
 
 Future<void> launchApp(WidgetTester tester) async {
-  await app.main(['--db=${verifyDbPath()}']);
+  // 启动期的库读取偶发撞上上一条测试没写完的事务（SQLITE_BUSY，2026-12-06 实机复现）。
+  // main() 在 runApp 之前只做窗口初始化与库读写，重试安全。
+  for (var attempt = 1; ; attempt++) {
+    try {
+      await app.main(['--db=${verifyDbPath()}']);
+      break;
+    } catch (e) {
+      if (attempt >= 3 || !e.toString().contains('database is locked')) rethrow;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+  }
   await settle(tester);
   // 启动时焦点在 App 壳层子树内，记下它，供 refocusShell 用。
   _shellFocus = FocusManager.instance.primaryFocus;
@@ -99,18 +111,65 @@ Future<void> waitFor(
   }
 }
 
+/// 有界等待控件消失（详情面板收起、列表被空态替换）。写库慢时固定等 300ms 会误判。
+Future<void> waitUntilGone(
+  WidgetTester tester,
+  Finder finder, {
+  Duration timeout = const Duration(seconds: 5),
+  String? reason,
+}) async {
+  final end = DateTime.now().add(timeout);
+  while (finder.evaluate().isNotEmpty) {
+    await tester.pump(const Duration(milliseconds: 100));
+    if (DateTime.now().isAfter(end)) {
+      fail('等待消失超时（${timeout.inSeconds}s）：$finder${reason == null ? '' : '；$reason'}');
+    }
+  }
+}
+
 /// 列表 Key 的 descendant 内按文案定位（断言条目出现 / 消失一律限定列表范围）。
 Finder inList(String listKey, String text) => find.descendant(
   of: find.byKey(Key(listKey)),
   matching: find.text(text),
 );
 
+/// 路由根 `route-<name>` 内定位。侧栏也渲染视图名与标签名，按文案断言页内控件时限定它。
+Finder inRoute(String route, Finder finder) => find.descendant(
+  of: find.byKey(Key('route-$route')),
+  matching: finder,
+);
+
+/// 路由根处的 ShadColorScheme：UI 色值断言读它（面板底、描边、悬停底等）。
+ShadColorScheme routeColors(WidgetTester tester, String route) => ShadTheme.of(
+  tester.element(find.byKey(Key('route-$route'))),
+).colorScheme;
+
 /// 二开隔离库做一次性查询（taskItemById / searchItems / metaGet），用完 close。
 /// 禁止 watch 流式断言：取消订阅后任何 pump 永久卡死。
+/// 实测（2026-12-06）：App 的写入还没结束时直接二开会撞 SQLITE_BUSY；打开失败的连接不关
+/// 会泄漏。这里给第二个连接设 busy_timeout，失败先关再重试，三次都失败才判失败。
 Future<AppDatabase> openDb() async {
-  final db = AppDatabase.file(File(verifyDbPath()));
-  await db.ensureReady();
-  return db;
+  final file = File(verifyDbPath());
+  Object? lastError;
+  for (var attempt = 1; attempt <= 3; attempt++) {
+    final db = AppDatabase(
+      NativeDatabase.createInBackground(
+        file,
+        setup: (sqlite) => sqlite.execute('PRAGMA busy_timeout = 5000'),
+      ),
+    );
+    try {
+      await db.ensureReady();
+      return db;
+    } catch (e) {
+      await db.close().catchError((_) {});
+      lastError = e;
+      if (attempt < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+    }
+  }
+  fail('二开隔离库失败（已重试 3 次）：$lastError');
 }
 
 /// 输入框当前文本。Key 挂在外层输入组件（如 ShadInput）上，取它内部的 EditableText。
