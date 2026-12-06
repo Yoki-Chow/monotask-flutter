@@ -11,6 +11,8 @@ import 'db/app_database.dart';
 import 'db/migration_backup.dart';
 import 'db/seed.dart';
 import 'domain/markdown_exporter.dart';
+import 'domain/review_reminder.dart';
+import 'notifications/review_notification_channels.dart';
 import 'ui/app_shell.dart';
 import 'ui/prototype/android_shell_prototype.dart';
 import 'ui/theme.dart';
@@ -67,6 +69,14 @@ Future<void> main(List<String> args) async {
     themeMode.value = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
   }
 
+  // 到期提醒通知（review.md「到期提醒通知」）：启动补发检查先于首帧（await，
+  // AC-SET-9 首次启动补发），运行中每分钟检查当天 9:00 到点。
+  final reminder = ReviewReminder(
+    db: db,
+    channel: LocalNotifierChannel(),
+  );
+  await reminder.checkOnce();
+
   runApp(
     MonotaskApp(
       db: db,
@@ -77,6 +87,7 @@ Future<void> main(List<String> args) async {
           : null,
     ),
   );
+  reminder.startPolling();
 }
 
 /// `--db=<path>`：库文件路径覆盖（审计 / 测试用，指向扩充过的测试库）；未传返回 null。

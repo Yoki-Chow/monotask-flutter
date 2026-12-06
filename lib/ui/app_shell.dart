@@ -4,8 +4,10 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:window_manager/window_manager.dart';
 
 import '../db/app_database.dart';
+import '../domain/review_reminder.dart';
 import 'actions/actions_page.dart';
 import 'boxes/archive_page.dart';
 import 'boxes/boxes_page.dart';
@@ -84,6 +86,14 @@ class _AppShellState extends State<AppShell> {
     super.initState();
     _savedViews = SavedViewsStore(widget.db);
     _savedViews.load();
+    // 到期提醒通知的点击落点（UX-REV-8）：窗口到前台并进入回顾整页。
+    onReviewNotificationActivated = _onReviewNotificationActivated;
+  }
+
+  Future<void> _onReviewNotificationActivated() async {
+    await windowManager.show();
+    await windowManager.focus();
+    _router.push(AppRoute.review);
   }
 
   @override
@@ -97,6 +107,9 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    if (onReviewNotificationActivated == _onReviewNotificationActivated) {
+      onReviewNotificationActivated = null;
+    }
     _detailItemId.dispose();
     _router.dispose();
     _hotkeys.dispose();

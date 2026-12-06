@@ -4,6 +4,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
+import '../../domain/review_cycle.dart';
 import '../../domain/transition.dart';
 import '../actions/action_row.dart' show ActionRow;
 import '../shared/controls.dart';
@@ -57,19 +58,10 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   String get _cycleLine {
-    final cadence = switch (_cycleDays) {
-      1 => '每天 09:00',
-      3 => '每 3 天 09:00',
-      30 => '每月 09:00',
-      _ => '每周五 09:00',
-    };
+    final cadence = reviewCadenceLabel(_cycleDays);
     if (_lastReviewAt == null) return '$cadence · 从未回顾';
-    final last = DateTime.fromMillisecondsSinceEpoch(_lastReviewAt!);
-    final now = appNow();
-    final days = DateTime(now.year, now.month, now.day)
-        .difference(DateTime(last.year, last.month, last.day))
-        .inDays;
-    return '$cadence · 上次 ${days <= 0 ? '今天' : '$days 天前'}';
+    final days = daysSinceReview(_lastReviewAt!, appNow());
+    return '$cadence · 上次 $days 天前';
   }
 
   /// 下次回顾时间（05 p00 / 09 p01：周期到点）。
@@ -89,6 +81,12 @@ class _ReviewPageState extends State<ReviewPage> {
   Future<void> _finish() async {
     final now = appNow().millisecondsSinceEpoch;
     await widget.db.metaSet(_lastReviewKey, '$now');
+    // 下次回顾时间物化进 local_meta（review.md「到期提醒通知」：与显示的
+    // 「下次回顾」同一个值 = 上次回顾日期 + 周期天数的 09:00）。
+    final next = nextReviewAt(now, _cycleDays);
+    if (next != null) {
+      await widget.db.metaSet('reviewNextAt', '${next.millisecondsSinceEpoch}');
+    }
     if (!mounted) return;
     setState(() {
       _done = true;

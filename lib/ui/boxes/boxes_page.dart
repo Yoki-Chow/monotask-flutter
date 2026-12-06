@@ -4,6 +4,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/defaults.dart';
+import '../../domain/review_cycle.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
@@ -45,6 +46,10 @@ class _BoxesPageState extends State<BoxesPage> {
   /// meta 显式写 0（永不）时置 null，chip 不渲染。
   int? _trashCycleDays = defaultTrashCycleDays;
 
+  /// 回顾周期（UI-BOX-5）：入口条文案跟随设置里的回顾周期，四种与
+  /// review.md UI-REV-2 的周期文案相同；meta 未写时按默认每周兜底。
+  int _reviewCycleDays = defaultReviewCycleDays;
+
   static const _viewMetaKey = 'boxesView';
 
   @override
@@ -61,6 +66,11 @@ class _BoxesPageState extends State<BoxesPage> {
       if (!mounted) return;
       if (parsed == null) return; // 未写 meta：保持默认周期兜底
       setState(() => _trashCycleDays = parsed > 0 ? parsed : null);
+    });
+    widget.db.metaGet('reviewCycleDays').then((v) {
+      final parsed = int.tryParse(v ?? '');
+      if (!mounted || parsed == null || parsed <= 0) return;
+      setState(() => _reviewCycleDays = parsed);
     });
   }
 
@@ -564,7 +574,8 @@ class _BoxesPageState extends State<BoxesPage> {
             ),
             child: Row(
               children: [
-                Text('回顾 · 每周五 09:00', style: theme.textTheme.small),
+                Text('回顾 · ${reviewCadenceLabel(_reviewCycleDays)}',
+                    style: theme.textTheme.small),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(
