@@ -5,7 +5,7 @@ import '../tokens.dart';
 
 /// 任务行（01-行动 页：行首 18px 完成圈 @334，标题 14 foreground @366，
 /// 说明 12 textFaint；行尾元信息 12 textSub：#标签 / 所属项目 / 循环 / 时间）。
-/// 13-交互状态：Hover 底 surfaceLow；完成态文字变灰加删除线；
+/// 13-交互状态：Hover 底 surfaceLow；完成态文字 textFaint 不加删除线（UI-ACT-6）；
 /// 多选模式行首切换为 18px 方形选择框（点击区域 ≥ 32）。
 class TaskRow extends StatefulWidget {
   final String title;
@@ -112,13 +112,8 @@ class _TaskRowState extends State<TaskRow> {
                           widget.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.p.copyWith(
-                            color: titleColor,
-                            decoration: widget.completed
-                                ? TextDecoration.lineThrough
-                                : null,
-                            decorationColor: titleColor,
-                          ),
+                          // UI-ACT-6：完成态标题 textFaint，不加删除线。
+                          style: theme.textTheme.p.copyWith(color: titleColor),
                         ),
                         if (widget.subtitle != null) ...[
                           const SizedBox(height: 2),
@@ -159,8 +154,8 @@ class _TaskRowState extends State<TaskRow> {
   }
 }
 
-/// 行首控件：默认 18px 圆圈（stroke #C6C7CE 1.5，点击即完成；完成态 accent 实底 + 白勾，
-/// 01-行动-今日清空 页）；多选模式 18px 方框（选中 accent 实底 + 白勾）。命中区拉到 32。
+/// 行首控件：默认 18px 圆圈（stroke #C6C7CE 1.5，点击即完成；完成态 success 实底 +
+/// 白勾，UI-ACT-6）；多选模式 18px 方框（选中 primary 实底 + 白勾）。命中区拉到 32。
 class _Leading extends StatefulWidget {
   final bool selectionMode;
   final bool checked;
@@ -202,6 +197,8 @@ class _LeadingState extends State<_Leading> {
           height: AppTokens.checkboxHitSize,
           child: Center(
             child: Container(
+              // 完成圈的稳定 key（UI 断言圈底色用；多选方框不挂）。
+              key: widget.selectionMode ? null : const Key('completeDotCircle'),
               width: AppTokens.rowLeadingSize,
               height: AppTokens.rowLeadingSize,
               decoration: BoxDecoration(
@@ -213,7 +210,12 @@ class _LeadingState extends State<_Leading> {
                         Radius.circular(AppTokens.radiusControl),
                       )
                     : null,
-                color: widget.checked ? colors.primary : null,
+                // UI-ACT-6：完成圈底 success 绿；多选选中方框保持 primary。
+                color: widget.checked
+                    ? (widget.selectionMode
+                          ? colors.primary
+                          : colors.custom['success'])
+                    : null,
                 border: widget.checked
                     ? null
                     : Border.all(color: stroke, width: 1.5),

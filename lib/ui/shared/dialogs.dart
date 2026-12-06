@@ -73,7 +73,7 @@ class _PromptDialogState extends State<_PromptDialog> {
   }
 }
 
-/// 单选列表弹窗（移动到项目 / 批量改日程）：每行一个通栏幽灵按钮。
+/// 单选列表弹窗（移动到项目 / 批量改日程 / 详情面板项目选择器）：每行一个通栏幽灵按钮。
 /// 返回所选值；取消返回 null。
 Future<T?> pickOption<T>(
   BuildContext context, {
@@ -110,4 +110,99 @@ Future<T?> pickOption<T>(
       ),
     ),
   );
+}
+
+/// 循环天数弹窗（UI-ACT-18 详情面板循环行「更改」）：天数输入（正整数）+「保存」+「取消」。
+/// 条目没有日程时顶部提示「循环需要先设日程」，「保存」禁用（UX-ACT-7 scheduledAt 必填）。
+/// 确认返回天数；取消返回 null。
+Future<int?> promptRecurrenceDays(
+  BuildContext context, {
+  required int? currentDays,
+  required bool hasSchedule,
+  String keyName = 'recurrence',
+}) {
+  return showShadDialog<int>(
+    context: context,
+    builder: (context) => _RecurrenceDialog(
+      currentDays: currentDays,
+      hasSchedule: hasSchedule,
+      keyName: keyName,
+    ),
+  );
+}
+
+class _RecurrenceDialog extends StatefulWidget {
+  final int? currentDays;
+  final bool hasSchedule;
+  final String keyName;
+
+  const _RecurrenceDialog({
+    required this.currentDays,
+    required this.hasSchedule,
+    required this.keyName,
+  });
+
+  @override
+  State<_RecurrenceDialog> createState() => _RecurrenceDialogState();
+}
+
+class _RecurrenceDialogState extends State<_RecurrenceDialog> {
+  late final _controller = TextEditingController(
+    text: widget.currentDays?.toString() ?? '',
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  int? get _days {
+    final value = int.tryParse(_controller.text.trim());
+    return value == null || value < 1 ? null : value;
+  }
+
+  bool get _canSave => widget.hasSchedule && _days != null;
+
+  void _submit() {
+    final days = _days;
+    if (days == null) return;
+    Navigator.of(context).pop(days);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    return ShadDialog(
+      title: const Text('更改循环'),
+      actions: [
+        ShadButton.ghost(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        ShadButton(
+          key: Key('${widget.keyName}-confirm'),
+          onPressed: _canSave ? _submit : null,
+          child: const Text('保存'),
+        ),
+      ],
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (!widget.hasSchedule)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text('循环需要先设日程', style: theme.textTheme.muted),
+            ),
+          ShadInput(
+            key: Key('${widget.keyName}-input'),
+            controller: _controller,
+            autofocus: true,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ),
+    );
+  }
 }

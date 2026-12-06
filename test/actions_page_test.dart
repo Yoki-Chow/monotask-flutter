@@ -370,7 +370,7 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('selection-bar')), findsOneWidget);
     expect(find.byKey(const Key('batch-panel')), findsOneWidget);
-    expect(find.text('已选择 0 项'), findsOneWidget);
+    expect(find.text('已选择 3 项'), findsOneWidget, reason: 'UX-ACT-9 进入即全选当前列表');
     expect(
       find.byKey(const Key('tab-actions')),
       findsNothing,
@@ -382,10 +382,8 @@ void main() {
       reason: '筛选行被多选条替换',
     );
 
-    // 整行点击切换勾选；点行不再打开详情
-    await tester.tap(find.text('批量甲'));
-    await settle(tester);
-    await tester.tap(find.byKey(Key('task-row-${b.id}')));
+    // 整行点击切换勾选（点已选行取消勾选）；点行不再打开详情
+    await tester.tap(find.byKey(Key('task-row-${c.id}')));
     await settle(tester);
     expect(find.text('已选择 2 项'), findsOneWidget);
     expect(find.byKey(const Key('detail-panel')), findsNothing);
@@ -432,9 +430,8 @@ void main() {
     await go(tester, '行动');
     await tester.tap(find.byKey(const Key('outline-action-multi')));
     await settle(tester);
-    await tester.tap(find.text('批甲'));
-    await tester.tap(find.text('批乙'));
-    await settle(tester);
+    // UX-ACT-9：按钮进入即全选当前列表（批甲、批乙两条），直接做批量操作。
+    expect(find.text('已选择 2 项'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('batch-move')));
     await settleOverlay(tester);

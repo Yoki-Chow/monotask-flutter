@@ -7,6 +7,7 @@ import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
+import '../shared/dialogs.dart';
 import '../shared/format.dart';
 import '../shared/tag_picker.dart';
 import '../shell/shell_scope.dart';
@@ -42,6 +43,7 @@ class _DetailPaneState extends State<DetailPane> {
     Status.archived: '已归档',
     Status.trashed: '垃圾箱',
   };
+  static const _detachOption = 'detach';
 
   Future<void> _run(Future<void> Function() op) async {
     await op();
@@ -122,42 +124,135 @@ class _DetailPaneState extends State<DetailPane> {
 
   List<Widget> _fields(BuildContext context, TaskItem item) {
     final theme = ShadTheme.of(context);
-    final rows = <(String, String)>[
-      if (item.scheduledAt != null) ('日程', scheduleLabel(item.scheduledAt!)),
-      if (item.recurrenceDays != null)
-        ('循环', '每 ${item.recurrenceDays} 天'),
-      if (item.estimatedMinutes != null)
-        ('估时', '${item.estimatedMinutes} 分钟'),
-    ];
+    final editable = item.status == Status.active;
     return [
-      for (final (label, value) in rows)
-        Padding(
-          padding: const EdgeInsets.only(bottom: 4),
-          child: Row(
-            children: [
-              Text('$label：', style: theme.textTheme.muted),
-              Text(value, style: theme.textTheme.small),
-            ],
-          ),
-        ),
-      if (item.parentID != null)
-        FutureBuilder<TaskItem?>(
-          future: widget.db.taskItemById(item.parentID!),
-          builder: (context, snap) {
-            final parent = snap.data;
-            if (parent == null) return const SizedBox.shrink();
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 4),
-              child: Row(
-                children: [
-                  Text('所属项目：', style: theme.textTheme.muted),
-                  Text(parent.title, style: theme.textTheme.small),
-                ],
-              ),
-            );
-          },
-        ),
+      if (item.scheduledAt != null)
+        _fieldRow(theme.textTheme, '日程', scheduleLabel(item.scheduledAt!)),
+      // UI-ACT-18：循环行（行动详情）：每 N 天 / 不循环，「更改」弹天数输入。
+      if (item.kind == Kind.action)
+        _recurrenceRow(context, item, editable: editable),
+      if (item.estimatedMinutes != null)
+        _fieldRow(theme.textTheme, '估时', '${item.estimatedMinutes} 分钟'),
+      // UI-ACT-17：项目行：项目名或「未关联」，「更改」开项目选择器。
+      // 项目本身无父级（moveToProject 只收非项目条目），项目详情不出这一行。
+      if (item.kind != Kind.project)
+        _projectRow(context, item, editable: editable),
     ];
+  }
+
+  Widget _fieldRow(ShadTextTheme theme, String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Text('$label：', style: theme.muted),
+          Text(value, style: theme.small),
+        ],
+      ),
+    );
+  }
+
+  /// UI-ACT-17 详情面板的项目行：标签「项目」，值为所属项目名或「未关联」，
+  /// 右侧文字按钮「更改」。点「更改」打开项目选择器（项目按名称 + 首项
+  /// 「脱离项目（独立行动）」），选中即保存并关闭；只改挂载，不触发完成。
+  Widget _projectRow(
+    BuildContext context,
+    TaskItem item, {
+    required bool editable,
+  }) {
+    final theme = ShadTheme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Text('项目：', style: theme.textTheme.muted),
+          Expanded(
+            child: item.parentID == null
+                ? Text('未关联', style: theme.textTheme.small)
+                : FutureBuilder<TaskItem?>(
+                    future: widget.db.taskItemById(item.parentID!),
+                    builder: (context, snap) {
+                      final parent = snap.data;
+                      return Text(
+                        parent?.title ?? '',
+                        style: theme.textTheme.small,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      );
+                    },
+                  ),
+          ),
+          if (editable)
+            ShadButton.ghost(
+              key: const Key('detailProjectEdit'),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              onPressed: () => _run(() => _changeProject(item)),
+              child: const Text('更改'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// UI-ACT-17 的项目选择器：项目列表（按名称）加首项「脱离项目（独立行动）」；
+  /// 选中即保存并关闭，只改挂载（moveToProject），不触发完成。
+  Future<void> _changeProject(TaskItem item) async {
+    final projects =
+        (await widget.db.watchProjects().first)
+              .map((p) => (id: p.id, title: p.title))
+              .toList()
+          ..sort((a, b) => a.title.compareTo(b.title));
+    if (!mounted) return;
+    final picked = await pickOption<String>(
+      context,
+      title: '更改项目',
+      keyName: 'detailProject',
+      options: [
+        (_detachOption, '脱离项目（独立行动）'),
+        for (final p in projects) (p.id, p.title),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    await _ts.moveToProject(item.id, picked == _detachOption ? null : picked);
+  }
+
+  /// UI-ACT-18 详情面板的循环行：标签「循环」，值为「每 N 天」或「不循环」，
+  /// 右侧文字按钮「更改」。保存只改循环天数，不动日程。
+  Widget _recurrenceRow(
+    BuildContext context,
+    TaskItem item, {
+    required bool editable,
+  }) {
+    final theme = ShadTheme.of(context);
+    final value = item.recurrenceDays == null
+        ? '不循环'
+        : '每 ${item.recurrenceDays} 天';
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 4),
+      child: Row(
+        children: [
+          Text('循环：', style: theme.textTheme.muted),
+          Expanded(child: Text(value, style: theme.textTheme.small)),
+          if (editable)
+            ShadButton.ghost(
+              key: const Key('detailRecurrenceEdit'),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              onPressed: () => _run(() => _changeRecurrence(item)),
+              child: const Text('更改'),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _changeRecurrence(TaskItem item) async {
+    final days = await promptRecurrenceDays(
+      context,
+      currentDays: item.recurrenceDays,
+      hasSchedule: item.scheduledAt != null,
+    );
+    if (days == null || !mounted) return;
+    await widget.db.updateItemFields(item.id, recurrenceDays: Value(days));
   }
 
   /// 标签区（tags.md）：仅行动与项目有；收件 / 未来可能会 / 参考资料无入口。

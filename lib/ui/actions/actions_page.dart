@@ -288,10 +288,13 @@ class _ActionsPageState extends State<ActionsPage> {
 
   // ---- 多选 ----
 
+  /// 进入多选即全选当前列表（UX-ACT-9）；点行切换选中，Esc 退出。
   void _enterMultiSelect() {
     setState(() {
       _multiSelect = true;
-      _selected.clear();
+      _selected
+        ..clear()
+        ..addAll(_items?.map((i) => i.id) ?? const <String>[]);
     });
     ShellScope.maybeOf(context)?.closeDetail();
   }
@@ -315,17 +318,16 @@ class _ActionsPageState extends State<ActionsPage> {
     return true;
   }
 
-  /// Ctrl+A：未在多选时先进入，然后全选当前列表（01-行动-多选模式 批注：
-  /// 「点击筛选行「多选」按钮（或 Ctrl+A）进入批量操作」）。
+  /// Ctrl+A：未在多选时先进入（按钮与 Ctrl+A 进入语义相同，进入即全选，UX-ACT-9），
+  /// 然后确保全选当前列表。
   void _handleSelectAll() {
+    if (!_multiSelect) {
+      _enterMultiSelect();
+      if (!mounted) return;
+    }
     setState(() {
-      if (!_multiSelect) {
-        _multiSelect = true;
-        _selected.clear();
-      }
       _selected.addAll(_items?.map((i) => i.id) ?? const <String>[]);
     });
-    ShellScope.maybeOf(context)?.closeDetail();
   }
 
   /// 批量操作：逐条执行，失败弹 toast（可重试同一批）；结束后退出多选。

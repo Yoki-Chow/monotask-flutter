@@ -103,8 +103,8 @@ class ActionRow extends StatelessWidget {
   }
 
   /// 等待中条目的行尾：有日程显示「HH:mm 提醒」（只定日期写「今天 / 明天 / M月D日 提醒」），
-  /// 否则按 updatedAt 推「已等 N 天」。updatedAt 是条目最近一次写入时刻
-  /// （转入等待时打的时间），之后再编辑会重新计时。
+  /// 否则按 updatedAt 推「已等 N 天」（UI-ACT-16：当天转入即「已等 0 天」）。
+  /// updatedAt 是条目最近一次写入时刻（转入等待时打的时间），之后再编辑会重新计时。
   static String waitingLabel(TaskItem item, {DateTime? now}) {
     if (item.scheduledAt != null) {
       return '${_dayTime(item.scheduledAt!, now)} 提醒';
@@ -116,7 +116,8 @@ class ActionRow extends StatelessWidget {
       current.month,
       current.day,
     ).difference(DateTime(since.year, since.month, since.day)).inDays;
-    return days <= 0 ? '刚转入' : '已等 $days 天';
+    final n = days < 0 ? 0 : days;
+    return '已等 $n 天';
   }
 
   /// 时间 chip：今天 / 明天只写 HH:mm；更晚的日期带日期；只定日期（00:00）在今天 / 明天

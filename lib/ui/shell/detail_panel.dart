@@ -31,50 +31,58 @@ class DetailPanel extends StatelessWidget {
           curve: Curves.easeOutCubic,
           width: open ? AppTokens.detailPanelWidth : 0,
           child: ClipRect(
-            child: SizedBox(
-              width: AppTokens.detailPanelWidth,
-              child: open
-                  ? Container(
-                      key: const Key('detail-panel'),
-                      width: AppTokens.detailPanelWidth,
-                      padding: const EdgeInsets.fromLTRB(
-                        AppTokens.space4,
-                        AppTokens.pagePaddingTop,
-                        AppTokens.space4,
-                        AppTokens.space4,
-                      ),
-                      decoration: BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: theme.colorScheme.border),
+            // 动画期间把子树钉在最终宽度布局，再由 ClipRect 裁掉：
+            // 收 AnimatedContainer 会把中间宽度作为紧约束传下来，子树的 Row
+            // 在中间帧溢出（RenderFlex overflow）。OverflowBox 换成 240 的宽约束。
+            child: OverflowBox(
+              minWidth: 0,
+              maxWidth: AppTokens.detailPanelWidth,
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: AppTokens.detailPanelWidth,
+                child: open
+                    ? Container(
+                        key: const Key('detail-panel'),
+                        width: AppTokens.detailPanelWidth,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppTokens.space4,
+                          AppTokens.pagePaddingTop,
+                          AppTokens.space4,
+                          AppTokens.space4,
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: ShadIconButton.ghost(
-                              key: const Key('detail-panel-close'),
-                              width: 28,
-                              height: 28,
-                              padding: EdgeInsets.zero,
-                              icon: Icon(
-                                LucideIcons.x,
-                                size: 14,
-                                color: theme.colorScheme.mutedForeground,
+                        decoration: BoxDecoration(
+                          border: Border(
+                            left: BorderSide(color: theme.colorScheme.border),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: ShadIconButton.ghost(
+                                key: const Key('detail-panel-close'),
+                                width: 28,
+                                height: 28,
+                                padding: EdgeInsets.zero,
+                                icon: Icon(
+                                  LucideIcons.x,
+                                  size: 14,
+                                  color: theme.colorScheme.mutedForeground,
+                                ),
+                                onPressed: onClose,
                               ),
-                              onPressed: onClose,
                             ),
-                          ),
-                          Expanded(
-                            child: SingleChildScrollView(
-                              child: DetailPane(db: db, itemId: itemId),
+                            Expanded(
+                              child: SingleChildScrollView(
+                                child: DetailPane(db: db, itemId: itemId),
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                    )
-                  : null,
+                          ],
+                        ),
+                      )
+                    : null,
+              ),
             ),
           ),
         );
