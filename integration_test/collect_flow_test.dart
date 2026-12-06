@@ -2,6 +2,8 @@
 // 与 test/ 下的 widget 测试不同：这里驱动的是真实 main() 起的完整 App——
 // 真实文件库（getApplicationSupportDirectory）、真实种子、真实安卓平台链路。
 // 驱动句柄与 widget 测试共用同一套稳定 Key（见 .trae/skills/verify-monotask-android/features/README.md）。
+import 'dart:io' show Platform;
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -44,5 +46,8 @@ void main() {
 
     await binding.convertFlutterSurfaceToImage();
     await binding.takeScreenshot('collect-flow');
-  });
+  },
+      // 不带 --db= 的 app.main([]) 会打开默认库：Windows 上那是用户真实库，所以非安卓平台跳过。
+      // Windows 端取证走 integration_test/windows/（verify-monotask-windows）。
+      skip: !Platform.isAndroid);
 }
