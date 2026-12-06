@@ -206,7 +206,9 @@ class Sidebar extends StatelessWidget {
                       label: '设置',
                       selected: router.current == AppRoute.settings,
                       collapsed: !wide,
-                      onTap: () => router.enter(AppRoute.settings),
+                      // push 而不是 enter：栈里留住进入前的页面，
+                      // 设置页「返回」（UI-SET-13 / UX-SET-1）回的就是它。
+                      onTap: () => router.push(AppRoute.settings),
                     ),
                     const SizedBox(height: AppTokens.space2),
                     Row(

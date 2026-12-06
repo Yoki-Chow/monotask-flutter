@@ -296,6 +296,14 @@ class _AppShellState extends State<AppShell> {
           pickDirectory: widget.pickDirectory,
           runExport: widget.runExport,
           writeMeta: widget.writeMeta,
+          onBack: () {
+            // UX-SET-1：返回回到进入设置前的页面；没有上一页时回收集。
+            if (_router.canBack) {
+              _router.back();
+            } else {
+              _router.enter(AppRoute.collect);
+            }
+          },
         ),
       ),
       // 流程页全部转正；judgeGuide 随引导模式并入 judge。

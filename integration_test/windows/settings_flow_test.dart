@@ -7,6 +7,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/ui/shared/controls.dart';
@@ -456,5 +457,171 @@ void main() {
     final db2 = await openDb();
     expect(await db2.metaGet('archiveMode'), 'auto');
     await db2.close();
+  });
+
+  testWidgets('UX-SET-1：左上「返回」回到进入设置前的页面（收集进 → 回收集；行动进 → 回行动）', (tester) async {
+    await launchApp(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('settingsBack')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget, reason: 'UX-SET-1 返回回收集');
+
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('settingsBack')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget, reason: 'UX-SET-1 返回回进入前的页面');
+  });
+
+  testWidgets('UI-SET-13 顶区结构：「返回」距栏顶 24、搜索框 32 高在返回下 24、分类列表在搜索框下 22；搜索框占位与放大镜', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    final barRect = tester.getRect(find.byKey(const Key('settingsCategoryBar')));
+
+    final backRect = tester.getRect(find.byKey(const Key('settingsBack')));
+    expect(backRect.height, AppTokens.topBarControlHeight);
+    expect(backRect.top - barRect.top, AppTokens.space6, reason: 'UI-SET-13 返回距栏顶 24');
+    expect(backRect.left - barRect.left, AppTokens.sidebarInset);
+
+    // 搜索框量 DecoratedBox（getRect 拿到的外框含 12 margin；.first 是容器的装饰盒）。
+    final searchRect = tester.getRect(
+      find
+          .descendant(
+            of: find.byKey(const Key('settingsSearchBox')),
+            matching: find.byType(DecoratedBox),
+          )
+          .first,
+    );
+    expect(searchRect.height, AppTokens.topBarControlHeight, reason: 'UI-SET-14 搜索框高 32');
+    expect(searchRect.top - backRect.bottom, AppTokens.space6, reason: 'UI-SET-13 搜索框在返回下 24');
+    expect(searchRect.width, AppTokens.settingsCategoryBarWidth - 2 * AppTokens.sidebarInset);
+    expect(barRect.right - searchRect.right, AppTokens.sidebarInset);
+    expect(inRoute('settings', find.text('搜索设置')), findsOneWidget, reason: 'UI-SET-14 占位「搜索设置」');
+    final magnifier = tester.widget<Icon>(
+      find.descendant(
+        of: find.byKey(const Key('settingsSearchBox')),
+        matching: find.byType(Icon),
+      ),
+    );
+    expect(magnifier.size, 14, reason: 'UI-SET-14 左放大镜');
+
+    final firstItem = tester.getRect(
+      find.byKey(const Key('settings-category-appearance')),
+    );
+    expect(firstItem.top - searchRect.bottom, 22, reason: 'UI-SET-13 分类列表在搜索框下 22');
+    await shot(tester, 'settings-06-bar-top');
+  });
+
+  testWidgets('UI-SET-14 + UX-SET-11 + AC-SET-10：搜索「导出」出「分类 › 条目」结果，回车切到该分类并清空；内容区定位匹配行', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '导出');
+    await settle(tester);
+    // 分类列表被换成匹配条目
+    expect(find.byKey(const Key('settings-category-appearance')), findsNothing);
+    expect(
+      find.byKey(const Key('settings-result-settings-row-exportDir')),
+      findsOneWidget,
+    );
+    expect(inRoute('settings', find.text('数据与导出 › 导出目录')), findsOneWidget,
+        reason: 'AC-SET-10 列出「数据与导出 › 导出目录」');
+    expect(
+      inRoute('settings', find.text('数据与导出 › 每日首次启动自动导出')),
+      findsOneWidget,
+      reason: '标题含「导出」的条目也命中',
+    );
+
+    // 回车选中高亮条目（默认第一条：导出目录）
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(find.byKey(const Key('settings-card-dataExport')), findsOneWidget,
+        reason: 'UX-SET-11 内容区切到该分类');
+    expect(textOf(tester, 'settingsSearchInput'), '', reason: 'UX-SET-11 搜索框清空');
+    expect(find.byKey(const Key('settings-category-appearance')), findsOneWidget,
+        reason: '清空后分类列表恢复');
+
+    // 匹配行定位：本视口（892 高）内容不超屏，maxScrollExtent = 0，定位是 no-op，
+    // 行顶停在自然位置（内容列上留白 64 + 标题 28 + 标题下 24 = 116）。
+    final scrollRect = tester.getRect(find.byKey(const Key('settingsScroll')));
+    final rowRect = tester.getRect(find.byKey(const Key('settings-row-exportDir')));
+    debugPrint(
+      'UI-SET-14 定位量值：scroll.top=${scrollRect.top} row.top=${rowRect.top} '
+      '偏移=${rowRect.top - scrollRect.top}（小视口下的真实滚动定位由主机侧小窗测试覆盖）',
+    );
+    expect(rowRect.top - scrollRect.top, 64 + 28 + 24);
+    expect(rowRect.top, greaterThanOrEqualTo(scrollRect.top), reason: '匹配行在内容区顶部区域可见');
+    await shot(tester, 'settings-07-search-jump');
+  });
+
+  testWidgets('UI-SET-14：上下键移动结果高亮，回车选中第二条', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '导出');
+    await settle(tester);
+    final colors = routeColors(tester, 'settings');
+    expect(
+      decoOf(tester, const Key('settings-result-settings-row-exportDir')).color,
+      colors.custom['accentSoft'],
+      reason: '首条默认高亮',
+    );
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+    await settle(tester);
+    expect(
+      decoOf(tester, const Key('settings-result-settings-row-autoExport')).color,
+      colors.custom['accentSoft'],
+      reason: '下键移动高亮',
+    );
+    expect(
+      decoOf(tester, const Key('settings-result-settings-row-exportDir')).color,
+      isNull,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+    expect(
+      find.byKey(const Key('settings-row-autoExport')),
+      findsOneWidget,
+      reason: '回车选中的是高亮条目',
+    );
+    expect(find.byKey(const Key('settings-card-dataExport')), findsOneWidget);
+  });
+
+  testWidgets('AC-SET-11 + UI-SET-19：清空搜索词恢复分类列表；无结果显示「没有匹配的设置」且内容区不变', (tester) async {
+    await launchApp(tester);
+    await openSettings(tester);
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '导出');
+    await settle(tester);
+    expect(find.byKey(const Key('settings-category-appearance')), findsNothing);
+
+    // AC-SET-11：清空恢复完整分类列表
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '');
+    await settle(tester);
+    for (final id in ['appearance', 'collect', 'reviewArchive', 'dataExport', 'general', 'tags']) {
+      expect(find.byKey(Key('settings-category-$id')), findsOneWidget);
+    }
+    expect(find.text('没有匹配的设置'), findsNothing);
+
+    // UI-SET-19：无匹配文案，内容区保持当前分类
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '不存在的设置关键词');
+    await settle(tester);
+    final empty = find.byKey(const Key('settingsSearchEmpty'));
+    expect(empty, findsOneWidget);
+    final emptyStyle = tester.widget<Text>(empty).style!;
+    expect(emptyStyle.fontSize, AppTokens.caption);
+    expect(emptyStyle.color, routeColors(tester, 'settings').mutedForeground);
+    expect(
+      find.byKey(const Key('settings-card-appearance')),
+      findsOneWidget,
+      reason: 'UI-SET-19 内容区保持当前分类不变',
+    );
+    await shot(tester, 'settings-08-search-empty');
   });
 }

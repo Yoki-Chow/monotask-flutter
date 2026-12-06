@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -14,11 +15,44 @@ import '../shared/states.dart';
 import '../tokens.dart';
 
 /// 设置页（docs/ui/windows/settings.md 两栏方案）：左分类栏宽 268（UI-SET-1），
+/// 栏顶「← 返回」加搜索框（UI-SET-13），搜索把分类列表换成「分类 › 条目」结果
+/// （UI-SET-14），回车或点选切到该分类并把匹配行定位到内容区顶部（UX-SET-11），
+/// 清空恢复分类列表（AC-SET-11），无结果显示「没有匹配的设置」（UI-SET-19）。
 /// 右内容区内容列最大 788 居中。分类页 = 页标题 20/600 + 卡（surfaceLow 无边框
 /// 圆角 12）内的 70 高行（UI-SET-16/17）；「回顾与归档」用组标签分卡（UI-SET-18）。
 /// 写入失败（UI-SET-7）右下角错误 toast +「修改暂存在内存中」+ 重试；
 /// 重试成功后落库并撤 toast。开关开启色用 accent（仓库主人 2026-12-07 裁定）。
 /// 回顾提醒的「送达」阻塞在 Windows 通知通道（见 DECISIONS.md），本期只落开关。
+
+/// 行说明文案（UI-SET-17 说明位与搜索登记共用同一份）。
+const _hintContinuousCapture = '开启后提交不收起面板，清空字段继续录入';
+const _hintReliefExit = '默认关；开启后收件箱可一键推迟整理';
+const _hintReviewNotify = '送达待 Windows 通知通道决策，随回顾模块落地（DECISIONS.md）';
+const _hintAutoExport = '默认开；当日已导出或未选目录则跳过';
+
+/// 搜索登记（UI-SET-14）：标题与说明都不区分大小写地参与匹配。
+class _SearchEntry {
+  final SettingsCategoryId category;
+  final String rowKey;
+  final String title;
+  final String description;
+  const _SearchEntry(this.category, this.rowKey, this.title, this.description);
+}
+
+const _searchEntries = <_SearchEntry>[
+  _SearchEntry(SettingsCategoryId.appearance, 'settings-row-theme', '外观', ''),
+  _SearchEntry(SettingsCategoryId.collect, 'settings-row-continuousCapture', '连续收集', _hintContinuousCapture),
+  _SearchEntry(SettingsCategoryId.collect, 'settings-row-reliefExit', '收件箱减压出口', _hintReliefExit),
+  _SearchEntry(SettingsCategoryId.reviewArchive, 'settings-row-reviewNotify', '到期提醒通知（每日 9:00）', _hintReviewNotify),
+  _SearchEntry(SettingsCategoryId.reviewArchive, 'settings-row-reviewCycle', '回顾周期', ''),
+  _SearchEntry(SettingsCategoryId.reviewArchive, 'settings-row-archiveMode', '归档方式', ''),
+  _SearchEntry(SettingsCategoryId.reviewArchive, 'settings-row-trashCycle', '垃圾箱清理周期', ''),
+  _SearchEntry(SettingsCategoryId.dataExport, 'settings-row-exportDir', '导出目录', ''),
+  _SearchEntry(SettingsCategoryId.dataExport, 'settings-row-autoExport', '每日首次启动自动导出', _hintAutoExport),
+  _SearchEntry(SettingsCategoryId.general, 'settings-row-version', '版本', ''),
+  _SearchEntry(SettingsCategoryId.general, 'settings-row-deviceId', '设备 ID', ''),
+];
+
 enum SettingsCategoryId { appearance, collect, reviewArchive, dataExport, general, tags }
 
 class _CategorySpec {
@@ -53,6 +87,10 @@ class SettingsPage extends StatefulWidget {
   /// 生产走 db.metaSet。
   final Future<void> Function(String key, String value)? writeMeta;
 
+  /// 「← 返回」（UI-SET-13 / UX-SET-1）：回到进入设置前的页面，
+  /// 由壳层给（路由栈在壳层手里）；null 时按钮禁用（golden 单渲染页面）。
+  final VoidCallback? onBack;
+
   const SettingsPage({
     super.key,
     required this.db,
@@ -60,6 +98,7 @@ class SettingsPage extends StatefulWidget {
     this.pickDirectory,
     this.runExport,
     this.writeMeta,
+    this.onBack,
   });
 
   @override
@@ -78,6 +117,116 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 每次进入设置落在外观（features/settings.md 导航与搜索）。
   SettingsCategoryId _selected = SettingsCategoryId.appearance;
+
+  /// 搜索（UI-SET-14）：查询词非空时分类列表换成匹配条目。
+  final _searchController = TextEditingController();
+  final _searchFocus = FocusNode();
+  String _query = '';
+  int _resultIndex = 0;
+
+  /// 内容区滚动控制：搜索选中后把匹配行定位到内容区顶部（UX-SET-11）。
+  final _contentScroll = ScrollController();
+  final _scrollTargetKey = GlobalKey();
+  String? _pendingScrollRowKey;
+
+  List<_SearchEntry> get _results {
+    final q = _query.trim().toLowerCase();
+    if (q.isEmpty) return const [];
+    return _searchEntries
+        .where((e) =>
+            e.title.toLowerCase().contains(q) ||
+            e.description.toLowerCase().contains(q))
+        .toList();
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController.addListener(_onSearchChanged);
+    _searchFocus.addListener(_onSearchFocusChanged);
+  }
+
+  @override
+  void dispose() {
+    _searchController.removeListener(_onSearchChanged);
+    _searchFocus.removeListener(_onSearchFocusChanged);
+    _searchController.dispose();
+    _searchFocus.dispose();
+    _contentScroll.dispose();
+    super.dispose();
+  }
+
+  void _onSearchFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onSearchChanged() {
+    if (!mounted) return;
+    setState(() {
+      _query = _searchController.text;
+      _resultIndex = 0;
+    });
+  }
+
+  /// UI-SET-14：上下键移动选中，回车选中（焦点在搜索框内时经焦点链冒泡到这里）。
+  KeyEventResult _onSearchKey(FocusNode node, KeyEvent event) {
+    final results = _results;
+    if (results.isEmpty) return KeyEventResult.ignored;
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      setState(() => _resultIndex = (_resultIndex + 1) % results.length);
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.arrowUp) {
+      setState(
+        () => _resultIndex = (_resultIndex - 1 + results.length) % results.length,
+      );
+      return KeyEventResult.handled;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+      _selectResult(results[_resultIndex.clamp(0, results.length - 1)]);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  /// UX-SET-11：选中结果 → 内容区切到该分类、匹配行定位到内容区顶部、搜索框清空。
+  void _selectResult(_SearchEntry entry) {
+    setState(() {
+      _selected = entry.category;
+      _pendingScrollRowKey = entry.rowKey;
+      _query = '';
+      _resultIndex = 0;
+      _searchController.clear();
+    });
+  }
+
+  void _scheduleScrollToTarget() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _pendingScrollRowKey == null) return;
+      _pendingScrollRowKey = null;
+      final ctx = _scrollTargetKey.currentContext;
+      final scrollable = ctx == null ? null : Scrollable.maybeOf(ctx);
+      if (ctx == null || scrollable == null) return;
+      final box = ctx.findRenderObject() as RenderBox;
+      final viewport = scrollable.context.findRenderObject()! as RenderBox;
+      // 行顶相对视口顶的当前距离；滚过这个距离行顶就落在视口顶（可滚时）。
+      final delta =
+          box.localToGlobal(Offset.zero).dy - viewport.localToGlobal(Offset.zero).dy;
+      final maxExtent = _contentScroll.hasClients
+          ? _contentScroll.position.maxScrollExtent
+          : 0.0;
+      final target = (_contentScroll.hasClients ? _contentScroll.offset : 0) +
+          delta;
+      final clamped = target.clamp(0.0, maxExtent);
+      if (_contentScroll.hasClients && _contentScroll.offset != clamped) {
+        _contentScroll.jumpTo(clamped);
+      }
+    });
+  }
 
   Future<String?> _defaultPicker() => FilePicker.getDirectoryPath();
 
@@ -136,6 +285,7 @@ class _SettingsPageState extends State<SettingsPage> {
   // —— 左分类栏（UI-SET-1 / UI-SET-13）——
 
   Widget _categoryBar(ShadColorScheme colors) {
+    final theme = ShadTheme.of(context);
     return Container(
       key: const Key('settingsCategoryBar'),
       width: AppTokens.settingsCategoryBarWidth,
@@ -143,14 +293,159 @@ class _SettingsPageState extends State<SettingsPage> {
       padding: const EdgeInsets.only(top: AppTokens.space6),
       child: Column(
         children: [
-          for (final spec in _categories)
-            _CategoryItem(
-              keyName: spec.id.name,
-              icon: spec.icon,
-              label: spec.label,
-              selected: spec.id == _selected,
-              onTap: () => setState(() => _selected = spec.id),
+          // UI-SET-13：「← 返回」文字按钮，距栏顶 24（栏的 padding-top）。
+          Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppTokens.sidebarInset,
             ),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: ShadButton.ghost(
+                key: const Key('settingsBack'),
+                height: AppTokens.topBarControlHeight,
+                leading: const Icon(LucideIcons.arrowLeft, size: 14),
+                onPressed: widget.onBack,
+                child: Text('返回', style: theme.textTheme.small),
+              ),
+            ),
+          ),
+          // UI-SET-13：搜索框在返回下 24。
+          const SizedBox(height: AppTokens.space6),
+          Focus(onKeyEvent: _onSearchKey, child: _searchBox(colors)),
+          // UI-SET-13：分类列表在搜索框下 22。
+          const SizedBox(height: 22),
+          Expanded(child: _barList(colors)),
+        ],
+      ),
+    );
+  }
+
+  /// 分类列表 / 搜索结果 / 无结果文案（UI-SET-13 / UI-SET-14 / UI-SET-19）。
+  Widget _barList(ShadColorScheme colors) {
+    if (_query.isEmpty) {
+      return SingleChildScrollView(
+        child: Column(
+          children: [
+            for (final spec in _categories)
+              _CategoryItem(
+                keyName: spec.id.name,
+                icon: spec.icon,
+                label: spec.label,
+                selected: spec.id == _selected,
+                onTap: () => setState(() => _selected = spec.id),
+              ),
+          ],
+        ),
+      );
+    }
+    final theme = ShadTheme.of(context);
+    final results = _results;
+    if (results.isEmpty) {
+      // UI-SET-19：无结果显示 caption 灰字，内容区保持当前分类。
+      return Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTokens.sidebarInset,
+        ),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Text(
+            '没有匹配的设置',
+            key: const Key('settingsSearchEmpty'),
+            style: theme.textTheme.custom['caption']!.copyWith(
+              color: colors.mutedForeground,
+            ),
+          ),
+        ),
+      );
+    }
+    final index = _resultIndex.clamp(0, results.length - 1);
+    return SingleChildScrollView(
+      child: Column(
+        children: [
+          for (var i = 0; i < results.length; i++)
+            _resultItem(results[i], selected: i == index),
+        ],
+      ),
+    );
+  }
+
+  /// 搜索结果条目：「分类 › 条目名」（UI-SET-14），键盘上下移动的高亮用选中态样式。
+  Widget _resultItem(_SearchEntry entry, {required bool selected}) {
+    final theme = ShadTheme.of(context);
+    final colors = theme.colorScheme;
+    final categoryLabel =
+        _categories.firstWhere((c) => c.id == entry.category).label;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => _selectResult(entry),
+        child: Container(
+          key: Key('settings-result-${entry.rowKey}'),
+          height: AppTokens.settingsCategoryItemHeight,
+          margin: const EdgeInsets.symmetric(
+            horizontal: AppTokens.sidebarInset,
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: AppTokens.space3),
+          alignment: Alignment.centerLeft,
+          decoration: BoxDecoration(
+            color: selected ? colors.custom['accentSoft'] : null,
+            borderRadius: const BorderRadius.all(
+              Radius.circular(AppTokens.radiusControl),
+            ),
+          ),
+          child: Text(
+            '$categoryLabel › ${entry.title}',
+            style: theme.textTheme.p.copyWith(
+              color: selected ? colors.accentForeground : colors.foreground,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 搜索框（UI-SET-14）：ShadInput 高 32，占位「搜索设置」，左放大镜；
+  /// 输入框规格沿用设计系统（底 surfaceHigh、边框 input、聚焦 primary）。
+  Widget _searchBox(ShadColorScheme colors) {
+    final theme = ShadTheme.of(context);
+    return Container(
+      key: const Key('settingsSearchBox'),
+      height: AppTokens.topBarControlHeight,
+      margin: const EdgeInsets.symmetric(horizontal: AppTokens.sidebarInset),
+      padding: const EdgeInsets.symmetric(horizontal: AppTokens.space2),
+      decoration: BoxDecoration(
+        color: colors.custom['surfaceHigh'],
+        border: Border.all(
+          color: _searchFocus.hasFocus ? colors.primary : colors.input,
+        ),
+        borderRadius: const BorderRadius.all(
+          Radius.circular(AppTokens.radiusControl),
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(LucideIcons.search, size: 14, color: colors.custom['textFaint']),
+          const SizedBox(width: AppTokens.space2),
+          Expanded(
+            child: ShadInput(
+              key: const Key('settingsSearchInput'),
+              controller: _searchController,
+              focusNode: _searchFocus,
+              placeholder: const Text('搜索设置'),
+              placeholderStyle: theme.textTheme.p.copyWith(
+                color: colors.custom['textFaint'],
+              ),
+              style: theme.textTheme.p,
+              padding: EdgeInsets.zero,
+              // 外框由本容器的 BoxDecoration 承担。
+              decoration: ShadDecoration.none,
+            ),
+          ),
         ],
       ),
     );
@@ -168,8 +463,12 @@ class _SettingsPageState extends State<SettingsPage> {
             AppTokens.space8,
             (constraints.maxWidth - AppTokens.settingsContentMaxWidth) / 2,
           );
+          if (_pendingScrollRowKey != null) {
+            _scheduleScrollToTarget();
+          }
           return SingleChildScrollView(
             key: const Key('settingsScroll'),
+            controller: _contentScroll,
             padding: const EdgeInsets.only(
               top: AppTokens.settingsContentTopPadding,
               bottom: AppTokens.space8,
@@ -243,45 +542,57 @@ class _SettingsPageState extends State<SettingsPage> {
             _metaSwitch(
               metaKey: 'reviewNotify',
               label: '到期提醒通知（每日 9:00）',
-              hint: '送达待 Windows 通知通道决策，随回顾模块落地（DECISIONS.md）',
+              hint: _hintReviewNotify,
             ),
-            _choiceRow(
-              key: 'reviewCycleDays',
-              options: const [
-                ('1', '每天'),
-                ('3', '每 3 天'),
-                ('7', '每周'),
-                ('30', '每月'),
-              ],
-              selected: '7',
-              asyncSelected: true,
-              onPick: (v) => _saveMeta('reviewCycleDays', v),
+            _row(
+              key: const Key('settings-row-reviewCycle'),
+              title: '回顾周期',
+              control: _choiceRow(
+                key: 'reviewCycleDays',
+                options: const [
+                  ('1', '每天'),
+                  ('3', '每 3 天'),
+                  ('7', '每周'),
+                  ('30', '每月'),
+                ],
+                selected: '7',
+                asyncSelected: true,
+                onPick: (v) => _saveMeta('reviewCycleDays', v),
+              ),
             ),
           ], cardKey: 'review'),
           _group('归档', [
-            _choiceRow(
-              key: 'archiveMode',
-              options: const [('auto', '完成即自动归档'), ('manual', '手动归档')],
-              selected: 'auto',
-              asyncSelected: true,
-              onPick: (v) => _saveMeta('archiveMode', v),
+            _row(
+              key: const Key('settings-row-archiveMode'),
+              title: '归档方式',
+              control: _choiceRow(
+                key: 'archiveMode',
+                options: const [('auto', '完成即自动归档'), ('manual', '手动归档')],
+                selected: 'auto',
+                asyncSelected: true,
+                onPick: (v) => _saveMeta('archiveMode', v),
+              ),
             ),
           ], cardKey: 'archive'),
           _group('垃圾箱', [
-            _choiceRow(
-              key: 'trashCycleDays',
-              options: const [
-                ('7', '7 天'),
-                ('30', '30 天'),
-                ('90', '90 天'),
-                ('0', '永不'),
-              ],
-              selected: '30',
-              asyncSelected: true,
-              onPick: (v) async {
-                await _saveMeta('trashCycleDays', v);
-                await widget.db.purgeExpiredTrash(int.parse(v));
-              },
+            _row(
+              key: const Key('settings-row-trashCycle'),
+              title: '垃圾箱清理周期',
+              control: _choiceRow(
+                key: 'trashCycleDays',
+                options: const [
+                  ('7', '7 天'),
+                  ('30', '30 天'),
+                  ('90', '90 天'),
+                  ('0', '永不'),
+                ],
+                selected: '30',
+                asyncSelected: true,
+                onPick: (v) async {
+                  await _saveMeta('trashCycleDays', v);
+                  await widget.db.purgeExpiredTrash(int.parse(v));
+                },
+              ),
             ),
           ], cardKey: 'trash'),
         ]);
@@ -399,7 +710,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    return Container(
+    Widget row = Container(
       key: key,
       height: AppTokens.settingsRowHeight,
       padding: const EdgeInsets.symmetric(horizontal: AppTokens.space4),
@@ -426,6 +737,11 @@ class _SettingsPageState extends State<SettingsPage> {
         ],
       ),
     );
+    // 搜索选中的定位目标行：包一层 GlobalKey 供 post-frame 滚动计算。
+    if (key != null && _pendingScrollRowKey != null && key == Key(_pendingScrollRowKey!)) {
+      row = KeyedSubtree(key: _scrollTargetKey, child: row);
+    }
+    return row;
   }
 
   /// 行说明（UI-SET-17：说明 small 色 mutedForeground）。

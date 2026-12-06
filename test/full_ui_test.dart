@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart' show ThemeMode;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
@@ -9,8 +10,11 @@ import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
 import 'package:monotask/ui/detail/detail_pane.dart';
+import 'package:monotask/ui/settings/settings_page.dart';
 import 'package:monotask/ui/shared/page_header.dart';
 import 'package:monotask/ui/shared/search_field.dart';
+import 'package:monotask/ui/theme.dart' show appThemeLight;
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 
 import 'ui_test_support.dart';
 
@@ -230,6 +234,49 @@ void main() {
     expect(demotedProject!.kind, Kind.inbox, reason: '项目回炉收件箱');
     expect(demotedProject.status, Status.inbox);
     await closeDb(tester);
+  });
+
+  testWidgets('设置：搜索选中把匹配行定位到内容区顶部（小视口下验证滚动定位）', (tester) async {
+    // 实机 892 高视口下各分类页都不超屏（maxScrollExtent = 0），定位是 no-op；
+    // 滚动定位逻辑用主机侧小视口取证（README「UI 断言约定」：窗口宽度 / 断点放主机侧）。
+    // 直挂 SettingsPage（不走 MonotaskApp）：壳层其它页面不是 180 高视口的对象。
+    tester.view.physicalSize = const Size(1440, 170);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ShadApp(
+        theme: appThemeLight,
+        home: SettingsPage(db: db, themeMode: themeMode),
+      ),
+    );
+    await settle(tester);
+
+    await tester.enterText(find.byKey(const Key('settingsSearchInput')), '导出');
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(tester);
+
+    expect(find.byKey(const Key('settings-card-dataExport')), findsOneWidget);
+    final searchText = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const Key('settingsSearchInput')),
+        matching: find.byType(EditableText),
+      ),
+    ).controller.text;
+    expect(searchText, '', reason: '选中后搜索框清空');
+    final scroll = tester.getRect(find.byKey(const Key('settingsScroll')));
+    final row = tester.getRect(find.byKey(const Key('settings-row-exportDir')));
+    debugPrint(
+      '设置搜索定位（视口 170）：row.top-scroll.top=${row.top - scroll.top}',
+    );
+    expect(
+      row.top - scroll.top,
+      0,
+      reason: 'UX-SET-11 匹配行位于内容区顶部（小视口滚动定位）',
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
   });
 
   testWidgets('设置：主题切换即时生效并持久化', (tester) async {
