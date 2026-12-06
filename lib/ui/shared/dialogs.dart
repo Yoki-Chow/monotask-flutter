@@ -1,5 +1,47 @@
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+
+/// 删除确认对话框（UI-SHELL-15，全局共用）：标题 + 说明 +「取消」+ 确认键；
+/// 确认键 danger 底白字，文案随操作（「移到回收站」）。Esc 与「取消」关闭，
+/// 默认焦点在「取消」。用户发起的删除都先出它（判断「垃圾箱」、详情面板
+/// 「移到回收站」、多选「删除所选」），系统回滚路径不出。
+/// 对话框在根 Navigator 的 overlay 里，不在壳层焦点链上，Esc 在这里自己拦。
+/// 确认返回 true；取消 / Esc / 点屏障返回 false（不写库）。
+Future<bool> confirmTrash(
+  BuildContext context, {
+  required String title,
+  required String description,
+  String confirmLabel = '移到回收站',
+  String keyName = 'confirmTrash',
+}) {
+  return showShadDialog<bool>(
+    context: context,
+    builder: (context) => CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(false),
+      },
+      child: ShadDialog(
+        title: Text(title),
+        description: Text(description),
+        actions: [
+          ShadButton.ghost(
+            key: Key('$keyName-cancel'),
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('取消'),
+          ),
+          ShadButton.destructive(
+            key: Key('$keyName-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(confirmLabel),
+          ),
+        ],
+      ),
+    ),
+  ).then((v) => v ?? false);
+}
 
 /// 单行文本输入弹窗（新建行动 / 保存清单视图共用）。确定时去首尾空白，
 /// 空串视为取消；返回 null。

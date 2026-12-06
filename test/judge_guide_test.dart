@@ -101,7 +101,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判据10：不需要行动三分支选择即过卡，无二次确认', (tester) async {
+  testWidgets('判据10：不需要行动三分支过卡，垃圾箱先出确认对话框，取消不过审', (tester) async {
     final somedayCard = await db.captureInboxItem(title: '去将来');
     final refCard = await db.captureInboxItem(title: '去参考');
     final trashCard = await db.captureInboxItem(title: '去垃圾');
@@ -115,7 +115,25 @@ void main() {
     await tester.pump();
     await tester.tap(find.byKey(const Key('guideQ1bTrash')));
     await settle(tester);
-    expect(find.text('去参考'), findsOneWidget, reason: '选择即过卡，直接进下一张');
+    expect(
+      find.byKey(const Key('judgeTrashConfirm-confirm')),
+      findsOneWidget,
+      reason: 'AC-JDG-10：引导答垃圾箱先出确认对话框',
+    );
+    await tester.tap(find.byKey(const Key('judgeTrashConfirm-cancel')));
+    await settle(tester);
+    expect(
+      (await db.taskItemById(trashCard.id))!.status,
+      Status.inbox,
+      reason: '取消则不过审',
+    );
+    expect(find.text('需要归入什么？'), findsOneWidget, reason: '停在当前问');
+
+    await tester.tap(find.byKey(const Key('guideQ1bTrash')));
+    await settle(tester);
+    await tester.tap(find.byKey(const Key('judgeTrashConfirm-confirm')));
+    await settle(tester);
+    expect(find.text('去参考'), findsOneWidget, reason: '确认过卡，直接进下一张');
     final trashed = (await db.taskItemById(trashCard.id))!;
     expect(trashed.status, Status.trashed);
 

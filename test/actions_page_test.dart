@@ -464,6 +464,18 @@ void main() {
 
     await selectBoth();
     await tester.tap(find.byKey(const Key('batch-delete')));
+    await settleOverlay(tester);
+    // UX-ACT-10：删除所选先出确认对话框，取消不写库、多选保持。
+    expect(find.byKey(const Key('batchDeleteConfirm-confirm')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('batchDeleteConfirm-cancel')));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.status, Status.active);
+    expect((await db.taskItemById(b.id))!.status, Status.active);
+    expect(find.byKey(const Key('batch-panel')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('batch-delete')));
+    await settleOverlay(tester);
+    await tester.tap(find.byKey(const Key('batchDeleteConfirm-confirm')));
     await settle(tester);
     expect((await db.taskItemById(a.id))!.status, Status.trashed);
     expect((await db.taskItemById(b.id))!.status, Status.trashed);

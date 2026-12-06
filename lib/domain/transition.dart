@@ -301,15 +301,14 @@ class TransitionService {
     });
   }
 
-  /// 删除（软）：status → trashed + trashedAt。物理删除只发生在回收站到期 + purge 门控后。
-  /// statusBeforeTrash 记删除前状态，回收站恢复写回 status 用（schema.md）。
+  /// 删除（软）：status → trashed + trashedAt，statusBeforeTrash 记删除前状态
+  ///（含 archived，回收站恢复按它回原状态）。物理删除只发生在回收站到期 + purge 门控后。
+  /// 删除项目时，项目与在场的子行动同事务进回收站（schema.md 删除迁移）；
+  /// 已单独删除的子行动不重复写。
   Future<TaskItem> trash(String id) async {
     await db.ensureReady();
     return db.transaction(() async {
       final item = await _reload(id);
-      if (item.status == Status.archived) {
-        throw StateError('archived items must restore before trash');
-      }
       if (item.status == Status.trashed) {
         return item;
       }
@@ -319,8 +318,29 @@ class TransitionService {
         trashedAt: Value(_nowMillis()),
         statusBeforeTrash: Value(item.status.name),
       );
+      if (item.kind == Kind.project) {
+        await _trashProjectChildren(id);
+      }
       return _reload(id);
     });
+  }
+
+  /// 项目删除的级联：在场子行动（status != trashed）同事务跟进回收站，
+  /// 各自记 statusBeforeTrash；先被单独删除的不动（AC-BOX-9）。
+  Future<void> _trashProjectChildren(String projectID) async {
+    final children =
+        await (db.select(
+          db.taskItems,
+        )..where((t) => t.parentID.equals(projectID))).get();
+    for (final child in children) {
+      if (child.status == Status.trashed) continue;
+      await _patch(
+        child.id,
+        status: Value(Status.trashed),
+        trashedAt: Value(_nowMillis()),
+        statusBeforeTrash: Value(child.status.name),
+      );
+    }
   }
 
   // Value.absent() = 不动该列，Value(null) = 清空；hlc/updatedAt 每次必打。

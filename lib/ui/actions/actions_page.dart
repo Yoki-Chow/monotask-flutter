@@ -394,6 +394,20 @@ class _ActionsPageState extends State<ActionsPage> {
     await _batch((id) => _tagSvc.attachTags(id, picked.toList()));
   }
 
+  /// 「删除所选」先出确认对话框（UI-SHELL-15 / UX-ACT-10）：确认后逐条进回收站，
+  /// 结束退出多选；取消不写库，多选保持。
+  Future<void> _batchDelete() async {
+    final ok = await confirmTrash(
+      context,
+      title: '删除所选',
+      description: '所选 ${_selected.length} 条会进入回收站，可从沉淀的回收站恢复',
+      confirmLabel: '删除所选',
+      keyName: 'batchDeleteConfirm',
+    );
+    if (!ok || !mounted) return;
+    await _batch(_ts.trash);
+  }
+
   // ---- 写操作 ----
 
   /// 完成后按归档方式处理：自动归档（默认）completed 直达 archived；
@@ -820,7 +834,7 @@ class _ActionsPageState extends State<ActionsPage> {
           const SizedBox(height: AppTokens.space2),
           item('批量加标签', 'tags', _batchTags),
           const SizedBox(height: AppTokens.space2),
-          item('删除所选', 'delete', () => _batch(_ts.trash), danger: true),
+          item('删除所选', 'delete', _batchDelete, danger: true),
         ],
       ),
     );

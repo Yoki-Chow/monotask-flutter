@@ -80,6 +80,8 @@ void main() {
     await tester.tap(find.byKey(const Key('judgeToTrash')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('judgeConfirm')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('judgeTrashConfirm-confirm')));
     await settle(tester);
 
     expect(find.byKey(const Key('judgeCard')), findsNothing);
@@ -178,8 +180,16 @@ void main() {
     // 详情改为右侧 sheet 滑入：等滑入动画走完再点删除按钮。
     await tester.pumpAndSettle();
 
-    // 右栏详情仍显示该条，消失断言按盒子列表范围取证
+    // 右栏详情仍显示该条，消失断言按盒子列表范围取证。
+    // UI-SHELL-15/16：删除先出确认对话框；取消不写库，确认才进回收站。
     await tester.tap(find.byKey(const Key('detailDelete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('detailDeleteConfirm-cancel')));
+    await tester.pumpAndSettle();
+    expect(inList('somedayList'), findsOneWidget, reason: '取消不写库');
+    await tester.tap(find.byKey(const Key('detailDelete')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('detailDeleteConfirm-confirm')));
     await tester.pumpAndSettle();
     expect(inList('somedayList'), findsNothing, reason: '详情删除进垃圾箱');
 

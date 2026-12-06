@@ -1,8 +1,9 @@
-// Windows 桌面端行动页取证（P7 行动页规格对齐工作包）。
+// Windows 桌面端行动页取证（P7 行动页规格对齐工作包 + P6 删除确认工作包）。
 // 覆盖判据：UI-ACT-6（完成态样式）、UI-ACT-16（已等 N 天）、UI-ACT-17（详情面板项目行）、
-// UI-ACT-18（详情面板循环行）、UX-ACT-7（循环设置）、UX-ACT-9（进入多选即全选），
+// UI-ACT-18（详情面板循环行）、UX-ACT-7（循环设置）、UX-ACT-9（进入多选即全选）、
+// UX-ACT-10（「删除所选」先出确认对话框），
 // UX-PRJ-5 与 AC-PRJ-3 经详情面板项目选择器改挂验证。
-// 其余行动页判据（日程视图、批量操作、搜索等）的配方见地图 features/actions.md，尚未落地。
+// 其余行动页判据（日程视图、批量移动 / 日程 / 标签、搜索等）的配方见地图 features/actions.md，尚未落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module actions
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -386,5 +387,64 @@ void main() {
     expect(find.byKey(const Key('selection-bar')), findsNothing, reason: 'Esc 退出多选');
     expect(find.byKey(const Key('route-actions')), findsOneWidget);
     await shot(tester, 'actions-06-multiselect');
+  });
+
+  testWidgets('UX-ACT-10 + UI-SHELL-15：多选「删除所选」先出确认对话框，取消不写库，确认逐条进回收站并退出多选', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+    // 此刻活跃行动 7 条（种子 8 条减去 UI-ACT-6 测试完成归档的「回复张老师关于家长会的事」），
+    // 与 UX-ACT-9 测试同一起点。等待条目不在多选列表内，删除不涉及。
+    final waitingId = await idOf('等装修队回报价单', Kind.waiting);
+    final gone1 = await idOf('列出候选机型与评测', Kind.action);
+    final gone2 = await idOf('迁移数据与旧机清理', Kind.action);
+
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('selection-count'))).data,
+      '已选择 7 项',
+      reason: '进入即全选当前列表',
+    );
+
+    // 取消：不写库，多选保持（UX-ACT-10 确认后才执行）。
+    await tapAndWait(tester, find.byKey(const Key('batch-delete')));
+    expect(find.byKey(const Key('batchDeleteConfirm-confirm')), findsOneWidget);
+    expect(
+      find.text('所选 7 条会进入回收站，可从沉淀的回收站恢复'),
+      findsOneWidget,
+      reason: '对话框说明带所选条数',
+    );
+    await tapAndWait(tester, find.byKey(const Key('batchDeleteConfirm-cancel')));
+    await settle(tester);
+    expect(find.byKey(const Key('batch-panel')), findsOneWidget, reason: '取消后多选保持');
+    final db1 = await openDb();
+    final g1 = await db1.taskItemById(gone1);
+    final g2 = await db1.taskItemById(gone2);
+    await db1.close();
+    expect(g1!.status.name, 'active', reason: '取消后不写库');
+    expect(g2!.status.name, 'active');
+
+    // 确认：逐条进回收站，结束后退出多选（UX-ACT-10）。
+    // 7 条逐条写库要时间，退出多选用有界等待，不用固定 300ms。
+    await tapAndWait(tester, find.byKey(const Key('batch-delete')));
+    await tapAndWait(tester, find.byKey(const Key('batchDeleteConfirm-confirm')));
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('selection-bar')),
+      reason: '结束后退出多选',
+    );
+    expect(inList('actionList', '列出候选机型与评测'), findsNothing);
+    expect(inList('actionList', '迁移数据与旧机清理'), findsNothing);
+    final db2 = await openDb();
+    final d1 = await db2.taskItemById(gone1);
+    final d2 = await db2.taskItemById(gone2);
+    final w = await db2.taskItemById(waitingId);
+    await db2.close();
+    expect(d1!.status.name, 'trashed');
+    expect(d2!.status.name, 'trashed');
+    expect(w!.status.name, 'active', reason: '等待条目不在所选列表，不受影响');
+    await shot(tester, 'actions-07-batch-delete');
   });
 }

@@ -233,7 +233,7 @@ void main() {
     expect(restored.parentID, 'proj-1');
   });
 
-  test('trash: active ok, archived rejected, repeat idempotent', () async {
+  test('trash: active/archived ok（AC-BOX-4 各条目详情都可删）, project 级联子行动, repeat idempotent', () async {
     final active = await seedItem(id: 'a-1', kind: Kind.action, status: Status.active);
     final archivedItem = await seedItem(id: 'a-2', kind: Kind.action, status: Status.archived);
 
@@ -248,7 +248,33 @@ void main() {
     expect(again.statusBeforeTrash, 'active',
         reason: '重复删除不改 statusBeforeTrash');
 
-    await expectLater(tx.trash(archivedItem.id), throwsA(isA<StateError>()));
+    // 2026-12-07 裁定（AC-BOX-4 每个条目的详情面板都有「移到回收站」）：
+    // archived 也可删除，statusBeforeTrash = archived 供回收站恢复回原状态。
+    final archivedTrashed = await tx.trash(archivedItem.id);
+    expect(archivedTrashed.status, Status.trashed);
+    expect(archivedTrashed.statusBeforeTrash, 'archived');
+
+    // 删除项目：在场子行动同事务进回收站（schema.md 删除迁移）；
+    // 已单独删除的子行动不重复写（AC-BOX-9）。
+    await seedItem(id: 'proj-x', kind: Kind.project, status: Status.active);
+    final childAlone = await seedItem(id: 'c-3', kind: Kind.action, status: Status.trashed, parentID: 'proj-x');
+    await seedItem(id: 'c-1', kind: Kind.action, status: Status.active, parentID: 'proj-x');
+    await seedItem(id: 'c-2', kind: Kind.action, status: Status.completed, parentID: 'proj-x');
+    await seedItem(id: 'c-4', kind: Kind.action, status: Status.active);
+
+    final projectTrashed = await tx.trash('proj-x');
+    expect(projectTrashed.status, Status.trashed);
+    final dbChildren = await (db.select(db.taskItems)
+          ..where((t) => t.id.isIn(['proj-x', 'c-1', 'c-2', 'c-3', 'c-4'])))
+        .get();
+    final byId = {for (final r in dbChildren) r.id: r};
+    expect(byId['c-1']!.status, Status.trashed, reason: '在场子行动级联');
+    expect(byId['c-1']!.statusBeforeTrash, 'active');
+    expect(byId['c-2']!.status, Status.trashed);
+    expect(byId['c-2']!.statusBeforeTrash, 'completed');
+    expect(byId['c-3']!.trashedAt, childAlone.trashedAt,
+        reason: '先单独删除的子行动不重复写（trashedAt 不变）');
+    expect(byId['c-4']!.status, Status.active, reason: '非子行动不受影响');
   });
 
   test('moveToProject: 只改 parentID，可脱离；项目自身与归档项目被拒', () async {

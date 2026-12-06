@@ -24,7 +24,15 @@ class ArchivePage extends StatefulWidget {
   final AppDatabase db;
   final VoidCallback onExit;
 
-  const ArchivePage({super.key, required this.db, required this.onExit});
+  /// 点归档条目行打开右栏详情面板（UI-SHELL-6：归档行可开详情）。
+  final void Function(String itemId)? onOpenDetail;
+
+  const ArchivePage({
+    super.key,
+    required this.db,
+    required this.onExit,
+    this.onOpenDetail,
+  });
 
   @override
   State<ArchivePage> createState() => _ArchivePageState();
@@ -290,6 +298,7 @@ class _ArchivePageState extends State<ArchivePage> {
                                   : _selected.add(item.id);
                             }),
                             onRestore: () => _restore([item]),
+                            onOpenDetail: widget.onOpenDetail,
                           ),
                       ]
                     else ...[
@@ -307,6 +316,7 @@ class _ArchivePageState extends State<ArchivePage> {
                                   : _selected.add(item.id);
                             }),
                             onRestore: () => _restore([item]),
+                            onOpenDetail: widget.onOpenDetail,
                           ),
                       ],
                     ],
@@ -442,6 +452,7 @@ class _ArchivePageState extends State<ArchivePage> {
 }
 
 /// 归档行（11 p00 366,248）：多选圈 + 类型 + 标题 + 完成了 MM-dd + 原路恢复。
+/// 点标题打开详情面板（UI-SHELL-6）；选择圈与「原路恢复」不触发。
 class _ArchiveRow extends StatelessWidget {
   final TaskItem item;
   final bool selected;
@@ -449,6 +460,7 @@ class _ArchiveRow extends StatelessWidget {
   final String kindLabel;
   final VoidCallback onToggle;
   final VoidCallback onRestore;
+  final void Function(String itemId)? onOpenDetail;
 
   const _ArchiveRow({
     required this.item,
@@ -457,6 +469,7 @@ class _ArchiveRow extends StatelessWidget {
     required this.kindLabel,
     required this.onToggle,
     required this.onRestore,
+    this.onOpenDetail,
   });
 
   @override
@@ -502,11 +515,18 @@ class _ArchiveRow extends StatelessWidget {
           ),
           const SizedBox(width: 14),
           Expanded(
-            child: Text(
-              item.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.small.copyWith(color: colors.foreground),
+            child: GestureDetector(
+              key: Key('archive-open-${item.id}'),
+              behavior: HitTestBehavior.opaque,
+              onTap: onOpenDetail == null
+                  ? null
+                  : () => onOpenDetail!(item.id),
+              child: Text(
+                item.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.small.copyWith(color: colors.foreground),
+              ),
             ),
           ),
           const SizedBox(width: 12),

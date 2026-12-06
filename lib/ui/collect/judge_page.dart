@@ -9,6 +9,7 @@ import '../../db/app_database.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
+import '../shared/dialogs.dart';
 import '../shared/page_header.dart';
 import '../shared/states.dart';
 import '../shell/shell_scope.dart';
@@ -161,12 +162,32 @@ class _JudgePageState extends State<JudgePage> {
   };
 
   /// 确认过卡：已选归类则落库（标签随行动 / 项目挂载），未选视作跳过。
+  /// 归类「垃圾箱」先出确认对话框（UI-SHELL-15 / AC-JDG-7）：取消不过卡。
   Future<void> _confirm() async {
     final target = _choice;
     if (target == null) {
       await _skip();
       return;
     }
+    if (target is ToTrash) {
+      await _confirmTrash(target);
+      return;
+    }
+    await _commit(target);
+  }
+
+  /// 「垃圾箱」的确认对话框（AC-JDG-7 普通模式 / AC-JDG-10 引导终点）：
+  /// 确认 = 落库并过卡；取消 = 不写库，普通模式留在待判断，引导停在当前问。
+  Future<void> _confirmTrash(ClassifyTarget target) async {
+    final item = _current;
+    if (item == null || !mounted) return;
+    final ok = await confirmTrash(
+      context,
+      title: '移到回收站',
+      description: '「${item.title}」会进入回收站，可从沉淀的回收站恢复',
+      keyName: 'judgeTrashConfirm',
+    );
+    if (!ok || !mounted) return;
     await _commit(target);
   }
 
@@ -694,7 +715,9 @@ class _JudgePageState extends State<JudgePage> {
                     // 按卡片 id 挂载：换卡 / 撤回时重建，步骤状态与倒计时重置。
                     key: Key('guide-${item.id}'),
                     projects: _projects,
-                    onClassify: (target) => _commit(target),
+                    onClassify: (target) => target is ToTrash
+                        ? _confirmTrash(target)
+                        : _commit(target),
                     onClassifyAndComplete: ({projectID}) =>
                         _commitAndComplete(projectID: projectID),
                     onStageChanged: (step) {

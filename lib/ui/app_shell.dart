@@ -290,7 +290,11 @@ class _AppShellState extends State<AppShell> {
       ),
       AppRoute.archive => _route(
         route,
-        ArchivePage(db: widget.db, onExit: _router.back),
+        ArchivePage(
+          db: widget.db,
+          onExit: _router.back,
+          onOpenDetail: _openDetail,
+        ),
       ),
       AppRoute.search => _route(
         route,

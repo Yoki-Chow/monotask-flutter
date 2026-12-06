@@ -85,7 +85,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判据7：选中「垃圾箱」后确认才落库；未选确认 = 跳过；完成页统计与回到收集页', (tester) async {
+  testWidgets('判据7：归类「垃圾箱」先出确认对话框，取消仍在待判断，确认落库过卡；未选确认 = 跳过；完成页统计与回到收集页', (tester) async {
     final trash = await db.captureInboxItem(title: '去垃圾箱');
     final skip = await db.captureInboxItem(title: '被跳过');
     await pinOrder(['被跳过', '去垃圾箱']); // LIFO 队列：去垃圾箱 → 被跳过
@@ -100,6 +100,23 @@ void main() {
       reason: '选中不落库，等确认',
     );
     await confirm(tester);
+    expect(
+      find.byKey(const Key('judgeTrashConfirm-confirm')),
+      findsOneWidget,
+      reason: 'UI-SHELL-15：确认过卡先出确认对话框',
+    );
+    await tester.tap(find.byKey(const Key('judgeTrashConfirm-cancel')));
+    await settle(tester);
+    expect(
+      (await db.taskItemById(trash.id))!.status,
+      Status.inbox,
+      reason: 'AC-JDG-7：点取消则条目仍在待判断',
+    );
+    expect(find.byKey(const Key('judgeCard')), findsOneWidget);
+
+    await confirm(tester);
+    await tester.tap(find.byKey(const Key('judgeTrashConfirm-confirm')));
+    await settle(tester);
     expect(
       (await db.taskItemById(trash.id))!.status,
       Status.trashed,

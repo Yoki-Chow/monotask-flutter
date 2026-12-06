@@ -531,23 +531,105 @@ void main() {
     await pickTheme('system');
   });
 
-  testWidgets('UI-COL-6 + UI-COL-1 + UI-COL-2 + UX-COL-8 + UX-COL-9：收件条目详情无删除键；过判断把全部卡片归「垃圾箱」后显示空态，「开始判断」禁用，面板不再渲染「收起」', (
+  // AC-COL-8 / UI-SHELL-15 / UI-SHELL-16（2026-12-07 裁定）：收件条目详情也有
+  // 「移到回收站」，点它先出全局确认对话框；取消不写库（二开库断言），确认进回收站。
+  testWidgets('AC-COL-8 + UI-SHELL-15 + UI-SHELL-16：收件详情「移到回收站」先出确认对话框，取消不写库，确认进回收站', (
     tester,
   ) async {
     await launchApp(tester);
-    // UX-COL-8：点收件箱条目进详情。收件条目的详情只有提示文案，没有「移到垃圾箱」。
+    final db0 = await openDb();
+    final id = (await db0.searchItems('给妈妈挑生日礼物')).single.id;
+    await db0.close();
+
     await tapAndWait(tester, inList('inboxList', '给妈妈挑生日礼物'));
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    expect(find.text('收件条目：去「收集」页过判断卡，五选归类。'), findsOneWidget);
+    expect(
+      find.byKey(const Key('detailDelete')),
+      findsOneWidget,
+      reason: 'UI-SHELL-16：收件条目详情也有「移到回收站」',
+    );
+
+    // 取消：不写库（AC-COL-8 点取消则条目不动）。
+    await tapAndWait(tester, find.byKey(const Key('detailDelete')));
+    expect(
+      find.byKey(const Key('detailDeleteConfirm-confirm')),
+      findsOneWidget,
+      reason: 'UI-SHELL-15：用户发起的删除先出确认对话框',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('detailDeleteConfirm-confirm')),
+        matching: find.text('移到回收站'),
+      ),
+      findsOneWidget,
+      reason: 'UI-SHELL-15：确认键文案随操作',
+    );
+    expect(
+      find.text('「给妈妈挑生日礼物」会进入回收站，可从沉淀的回收站恢复'),
+      findsOneWidget,
+      reason: 'UI-SHELL-16：说明文案（对话框在根 Navigator overlay）',
+    );
+    await tapAndWait(tester, find.byKey(const Key('detailDeleteConfirm-cancel')));
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detailDeleteConfirm-confirm')),
+      reason: '取消关闭对话框',
+    );
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget, reason: '取消后面板不动');
+    expect(inList('inboxList', '给妈妈挑生日礼物'), findsOneWidget);
+    final db1 = await openDb();
+    final row = await db1.taskItemById(id);
+    await db1.close();
+    expect(row!.status.name, 'inbox', reason: 'AC-COL-8：取消则条目不动');
+    expect(row.trashedAt, isNull, reason: '点取消后库没有写入');
+
+    // Esc 也关对话框，同样不写库（UI-SHELL-15）。
+    await tapAndWait(tester, find.byKey(const Key('detailDelete')));
+    expect(find.byKey(const Key('detailDeleteConfirm-confirm')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detailDeleteConfirm-confirm')),
+      reason: 'Esc 关闭确认对话框',
+    );
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    final db2 = await openDb();
+    final rowEsc = await db2.taskItemById(id);
+    await db2.close();
+    expect(rowEsc!.status.name, 'inbox', reason: 'Esc 关闭不写库');
+
+    // 确认：进回收站、从收件箱消失、面板收起。
+    await tapAndWait(tester, find.byKey(const Key('detailDelete')));
+    await tapAndWait(tester, find.byKey(const Key('detailDeleteConfirm-confirm')));
+    await waitUntilGone(tester, find.byKey(const Key('detail-panel')));
+    expect(inList('inboxList', '给妈妈挑生日礼物'), findsNothing);
+    final db3 = await openDb();
+    final row2 = await db3.taskItemById(id);
+    await db3.close();
+    expect(row2!.status.name, 'trashed');
+    expect(row2.trashedAt, isNotNull);
+    expect(row2.statusBeforeTrash, 'inbox');
+    await shot(tester, 'collect-08-detail-trash-confirmed');
+  });
+
+  testWidgets('UI-COL-6 + UI-COL-1 + UI-COL-2 + UX-COL-8 + UX-COL-9：收件详情有「移到回收站」；判断「垃圾箱」确认过卡后收件箱空态，「开始判断」禁用，面板不再渲染「收起」', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    // UX-COL-8：点收件箱条目进详情。详情有提示文案与「移到回收站」（AC-COL-8 已单测取消与确认）。
+    await tapAndWait(tester, inList('inboxList', '整理旧照片硬盘'));
     expect(find.byKey(const Key('detail-panel')), findsOneWidget, reason: 'UX-COL-8 点行进详情');
     expect(find.text('收件条目：去「收集」页过判断卡，五选归类。'), findsOneWidget);
     expect(
       find.byKey(const Key('detailDelete')),
-      findsNothing,
-      reason: 'UX-COL-8 收件条目的删除路径只有判断归类选「垃圾箱」',
+      findsOneWidget,
+      reason: 'UI-SHELL-16：各条目详情都有「移到回收站」',
     );
     await tapAndWait(tester, find.byKey(const Key('detail-panel-close')));
     await waitUntilGone(tester, find.byKey(const Key('detail-panel')));
 
-    // UX-COL-9：收件箱非空时「开始判断 N」进判断；每张卡选「垃圾箱」确认，直到过完。
+    // UX-COL-9：收件箱非空时「开始判断 N」进判断；每张卡选「垃圾箱」，确认对话框确认，直到过完。
     await tapAndWait(tester, find.byKey(const Key('openJudge')));
     await settle(tester);
     expect(find.byKey(const Key('route-judge')), findsOneWidget, reason: 'UX-COL-9 进入判断');
@@ -562,6 +644,7 @@ void main() {
       guard++;
       await tapAndWait(tester, find.byKey(const Key('judgeToTrash')));
       await tapAndWait(tester, find.byKey(const Key('judgeConfirm')));
+      await tapAndWait(tester, find.byKey(const Key('judgeTrashConfirm-confirm')));
       await settle(tester);
     }
     expect(guard, lessThan(12), reason: '过卡循环没有收敛');

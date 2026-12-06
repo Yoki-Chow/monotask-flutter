@@ -49,9 +49,17 @@ class _DetailPaneState extends State<DetailPane> {
     await op();
   }
 
-  /// 垃圾箱迁移（删除路径二）：壳层内联面板承载时收起面板；
+  /// 垃圾箱迁移（删除路径二，UI-SHELL-16）：先出确认对话框（UI-SHELL-15），
+  /// 确认才写库；取消则面板与条目都不动。壳层内联面板承载时收起面板；
   /// sheet 承载（安卓原型）时 pop 掉 sheet，避免屏障挡住背后的列表操作。
   Future<void> _trashAndClose(TaskItem item) async {
+    final ok = await confirmTrash(
+      context,
+      title: '移到回收站',
+      description: '「${item.title}」会进入回收站，可从沉淀的回收站恢复',
+      keyName: 'detailDeleteConfirm',
+    );
+    if (!ok || !mounted) return;
     await _ts.trash(item.id);
     if (!mounted) return;
     final scope = ShellScope.maybeOf(context);
@@ -332,6 +340,14 @@ class _DetailPaneState extends State<DetailPane> {
     );
   }
 
+  /// UI-SHELL-16 底部操作区的「移到回收站」（danger 色文字键），各条目详情都有；
+  /// 点击先出确认对话框，确认后条目进回收站。回收站条目详情不渲染（已在回收站）。
+  Widget _trashButton(TaskItem item) => ShadButton.destructive(
+    key: const Key('detailDelete'),
+    onPressed: () => _run(() => _trashAndClose(item)),
+    child: const Text('移到回收站'),
+  );
+
   List<Widget> _actions(BuildContext context, TaskItem item) {
     final db = widget.db;
     switch (item.status) {
@@ -385,11 +401,7 @@ class _DetailPaneState extends State<DetailPane> {
                 onPressed: () => _run(() => _ts.toInbox(item.id)),
                 child: const Text('回炉到收件箱'),
               ),
-              ShadButton.destructive(
-                key: const Key('detailDelete'),
-                onPressed: () => _run(() => _trashAndClose(item)),
-                child: const Text('移到垃圾箱'),
-              ),
+              _trashButton(item),
             ],
           ),
         ];
@@ -399,19 +411,35 @@ class _DetailPaneState extends State<DetailPane> {
             '收件条目：去「收集」页过判断卡，五选归类。',
             style: ShadTheme.of(context).textTheme.muted,
           ),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [_trashButton(item)]),
         ];
       case Status.completed:
         return [
-          ShadButton(
-            onPressed: () => _run(() => _ts.archive(item.id)),
-            child: const Text('归档'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ShadButton(
+                onPressed: () => _run(() => _ts.archive(item.id)),
+                child: const Text('归档'),
+              ),
+              _trashButton(item),
+            ],
           ),
         ];
       case Status.archived:
         return [
-          ShadButton.secondary(
-            onPressed: () => _run(() => _ts.restore(item.id)),
-            child: const Text('恢复原路'),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              ShadButton.secondary(
+                onPressed: () => _run(() => _ts.restore(item.id)),
+                child: const Text('恢复原路'),
+              ),
+              _trashButton(item),
+            ],
           ),
         ];
       case Status.trashed:
