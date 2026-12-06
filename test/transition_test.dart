@@ -86,6 +86,8 @@ void main() {
     expect(result.status, Status.trashed);
     expect(result.trashedAt, now);
     expect(result.kind, Kind.inbox);
+    expect(result.statusBeforeTrash, 'inbox',
+        reason: '删除写 statusBeforeTrash（schema.md），回收站恢复写回用');
   });
 
   test('classify rejects non-inbox items', () async {
@@ -161,6 +163,8 @@ void main() {
 
     final old = await tx.complete(item.id);
     expect(old.status, Status.archived);
+    expect(old.archivedAt, now,
+        reason: '循环旧实例直达 archived，归档时间一并落列');
 
     final children = await db.customSelect(
       'SELECT * FROM task_items WHERE id != ? AND title = ?',
@@ -219,9 +223,12 @@ void main() {
     await tx.complete(item.id);
     final archived = await tx.archive(item.id);
     expect(archived.status, Status.archived);
+    expect(archived.archivedAt, now, reason: '归档写 archivedAt（schema.md）');
 
     final restored = await tx.restore(item.id);
     expect(restored.status, Status.active);
+    expect(restored.archivedAt, isNull,
+        reason: '原路恢复清归档时间（archive.md）');
     expect(restored.kind, Kind.action);
     expect(restored.parentID, 'proj-1');
   });
@@ -233,9 +240,13 @@ void main() {
     final trashed = await tx.trash(active.id);
     expect(trashed.status, Status.trashed);
     expect(trashed.trashedAt, now);
+    expect(trashed.statusBeforeTrash, 'active',
+        reason: '删除写删除前状态（schema.md）');
 
     final again = await tx.trash(active.id);
     expect(again.trashedAt, trashed.trashedAt);
+    expect(again.statusBeforeTrash, 'active',
+        reason: '重复删除不改 statusBeforeTrash');
 
     await expectLater(tx.trash(archivedItem.id), throwsA(isA<StateError>()));
   });

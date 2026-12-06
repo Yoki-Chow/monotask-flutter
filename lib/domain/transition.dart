@@ -111,6 +111,7 @@ class TransitionService {
             id,
             status: Value(Status.trashed),
             trashedAt: Value(_nowMillis()),
+            statusBeforeTrash: Value(item.status.name),
           );
       }
       return _reload(id);
@@ -195,13 +196,15 @@ class TransitionService {
       }
 
       final isRecurring = item.recurrenceDays != null;
+      final completion = _nowMillis();
       await _patch(
         id,
         status: Value(isRecurring ? Status.archived : Status.completed),
+        // 循环旧实例直达 archived（schema.md），归档时间一并落列。
+        archivedAt: isRecurring ? Value(completion) : const Value.absent(),
       );
 
       if (isRecurring) {
-        final completion = _nowMillis();
         final newId = const Uuid().v4();
         await db.into(db.taskItems).insert(
           TaskItemsCompanion.insert(
@@ -243,7 +246,11 @@ class TransitionService {
       if (item.status != Status.completed) {
         throw StateError('archive only from completed, got ${item.status}');
       }
-      await _patch(id, status: Value(Status.archived));
+      await _patch(
+        id,
+        status: Value(Status.archived),
+        archivedAt: Value(_nowMillis()),
+      );
       return _reload(id);
     });
   }
@@ -284,12 +291,18 @@ class TransitionService {
       if (item.status != Status.archived) {
         throw StateError('restore only from archived, got ${item.status}');
       }
-      await _patch(id, status: Value(Status.active));
+      // 原路恢复清归档时间（archive.md：恢复后状态回活跃、清归档时间）。
+      await _patch(
+        id,
+        status: Value(Status.active),
+        archivedAt: const Value(null),
+      );
       return _reload(id);
     });
   }
 
   /// 删除（软）：status → trashed + trashedAt。物理删除只发生在回收站到期 + purge 门控后。
+  /// statusBeforeTrash 记删除前状态，回收站恢复写回 status 用（schema.md）。
   Future<TaskItem> trash(String id) async {
     await db.ensureReady();
     return db.transaction(() async {
@@ -304,6 +317,7 @@ class TransitionService {
         id,
         status: Value(Status.trashed),
         trashedAt: Value(_nowMillis()),
+        statusBeforeTrash: Value(item.status.name),
       );
       return _reload(id);
     });
@@ -320,6 +334,8 @@ class TransitionService {
     Value<String?> parentID = const Value.absent(),
     Value<int?> scheduledAt = const Value.absent(),
     Value<int?> trashedAt = const Value.absent(),
+    Value<int?> archivedAt = const Value.absent(),
+    Value<String?> statusBeforeTrash = const Value.absent(),
   }) async {
     await (db.update(db.taskItems)..where((t) => t.id.equals(id))).write(
       TaskItemsCompanion(
@@ -328,6 +344,8 @@ class TransitionService {
         parentID: parentID,
         scheduledAt: scheduledAt,
         trashedAt: trashedAt,
+        archivedAt: archivedAt,
+        statusBeforeTrash: statusBeforeTrash,
         hlc: Value(db.hlcClock.tick().value),
         updatedAt: Value(_nowMillis()),
       ),

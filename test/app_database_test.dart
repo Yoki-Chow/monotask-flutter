@@ -3,6 +3,7 @@
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
+import 'package:monotask/db/migration_backup.dart';
 import 'package:monotask/domain/enums.dart';
 import 'package:sqlite3/sqlite3.dart';
 
@@ -108,10 +109,23 @@ void main() {
     final file = File('${dir.path}${Platform.pathSeparator}db.sqlite');
 
     final v1 = sqlite3.open(file.path);
-    // 最小 v1 库：tags（旧形状，无 parentID）+ local_meta（beforeOpen 依赖）。
+    // 最小 v1 库：task_items（v1 形状，与 v2 同形）+ tags（旧形状，无 parentID）
+    // + local_meta（beforeOpen 依赖）。1→3 迁移要给两张表都补列。
     v1.execute(
       'CREATE TABLE local_meta ("key" TEXT NOT NULL PRIMARY KEY, '
       '"value" TEXT NOT NULL)',
+    );
+    v1.execute(
+      'CREATE TABLE task_items ("id" TEXT NOT NULL PRIMARY KEY, '
+      '"kind" TEXT NOT NULL, "title" TEXT NOT NULL, "note" TEXT NULL, '
+      '"parentID" TEXT NULL, "status" TEXT NOT NULL, "scheduledAt" INTEGER NULL, '
+      '"estimatedMinutes" INTEGER NULL, "recurrenceDays" INTEGER NULL, '
+      '"trashedAt" INTEGER NULL, "ekEventIdentifier" TEXT NULL, '
+      '"hlc" TEXT NOT NULL, "updatedAt" INTEGER NOT NULL)',
+    );
+    v1.execute(
+      "INSERT INTO task_items (id, kind, title, status, hlc, updatedAt) VALUES "
+      "('old-1', 'inbox', '旧收件条目', 'inbox', '0000000000000009-00000-a1b2c3d4', 9)",
     );
     v1.execute(
       'CREATE TABLE tags (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, '
@@ -132,7 +146,144 @@ void main() {
     ).getSingle();
     expect(row.read<String>('name'), '工作');
     expect(row.read<String?>('parentID'), isNull, reason: '迁移不丢行，新列默认空');
+    final item = await migrated.taskItemById('old-1');
+    expect(item, isNotNull, reason: '1→3 迁移不丢已有条目');
+    expect(item!.spawnedFromID, isNull);
+    expect(item.archivedAt, isNull);
+    expect(item.statusBeforeTrash, isNull);
     await migrated.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('v2 库文件迁移到 v2→v3 前先落备份：备份可只读打开且旧行原样，迁移后三列为空', () async {
+    final dir = await Directory.systemTemp.createTemp('monotask-mig3');
+    final file = File('${dir.path}${Platform.pathSeparator}db.sqlite');
+    final v2 = sqlite3.open(file.path);
+    // 最小 v2 库：task_items（v2 形状，无新三列）+ local_meta（beforeOpen 依赖）。
+    v2.execute(
+      'CREATE TABLE local_meta ("key" TEXT NOT NULL PRIMARY KEY, '
+      '"value" TEXT NOT NULL)',
+    );
+    v2.execute(
+      'CREATE TABLE task_items ("id" TEXT NOT NULL PRIMARY KEY, '
+      '"kind" TEXT NOT NULL, "title" TEXT NOT NULL, "note" TEXT NULL, '
+      '"parentID" TEXT NULL, "status" TEXT NOT NULL, "scheduledAt" INTEGER NULL, '
+      '"estimatedMinutes" INTEGER NULL, "recurrenceDays" INTEGER NULL, '
+      '"trashedAt" INTEGER NULL, "ekEventIdentifier" TEXT NULL, '
+      '"hlc" TEXT NOT NULL, "updatedAt" INTEGER NOT NULL)',
+    );
+    v2.execute(
+      "INSERT INTO task_items (id, kind, title, status, hlc, updatedAt) VALUES "
+      "('old-1', 'inbox', '旧数据-收件箱', 'inbox', '0000000000000001-00000-a1b2c3d4', 1), "
+      "('old-2', 'action', '旧数据-行动', 'active', '0000000000000002-00000-a1b2c3d4', 2)",
+    );
+    v2.execute('PRAGMA user_version = 2');
+    v2.close();
+
+    // main() 的顺序：先备份，成功才打开库让 drift 迁移。
+    final backupPath = await backupBeforeMigration(
+      dbFile: file,
+      targetVersion: AppDatabase.currentSchemaVersion,
+    );
+    expect(backupPath, isNotNull);
+    final backup = File(backupPath!);
+    expect(backup.existsSync(), isTrue, reason: '升级前自动备份可查');
+    final raw = sqlite3.open(backup.path, mode: OpenMode.readOnly);
+    final rows = raw.select('SELECT id, title, status FROM task_items ORDER BY id');
+    expect(rows, hasLength(2), reason: '备份行数与原库一致');
+    expect(rows.first['title'], '旧数据-收件箱');
+    expect(rows.last['status'], 'active');
+    raw.close();
+
+    final migrated = AppDatabase.file(file);
+    final cols = await migrated
+        .customSelect('PRAGMA table_info(task_items)')
+        .get();
+    final names = cols.map((r) => r.read<String>('name')).toSet();
+    expect(names, containsAll(<String>[
+      'archivedAt',
+      'spawnedFromID',
+      'statusBeforeTrash',
+    ]));
+    final item = await migrated.taskItemById('old-1');
+    expect(item, isNotNull, reason: '迁移后旧条目可读');
+    expect(item!.archivedAt, isNull);
+    expect(item.spawnedFromID, isNull);
+    expect(item.statusBeforeTrash, isNull, reason: '旧数据三列为空，读取不报错');
+    await migrated.close();
+    await dir.delete(recursive: true);
+  });
+
+  test('backupBeforeMigration：全新安装与已是当前版本的库都不备份', () async {
+    final dir = await Directory.systemTemp.createTemp('monotask-mig3-skip');
+    final file = File('${dir.path}${Platform.pathSeparator}db.sqlite');
+
+    expect(
+      await backupBeforeMigration(
+        dbFile: file,
+        targetVersion: AppDatabase.currentSchemaVersion,
+      ),
+      isNull,
+      reason: '库文件不存在（全新安装）',
+    );
+
+    final fresh = AppDatabase.file(file);
+    await fresh.captureInboxItem(title: '新库');
+    await fresh.close();
+    expect(
+      await backupBeforeMigration(
+        dbFile: file,
+        targetVersion: AppDatabase.currentSchemaVersion,
+      ),
+      isNull,
+      reason: 'user_version 已是当前版本，无需备份',
+    );
+    final backups = dir
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.contains('-backup-'))
+        .toList();
+    expect(backups, isEmpty);
+    await dir.delete(recursive: true);
+  });
+
+  test('backupBeforeMigration：带 wal 文件的库备份可只读打开且行数与原库一致', () async {
+    final dir = await Directory.systemTemp.createTemp('monotask-mig3-wal');
+    final file = File('${dir.path}${Platform.pathSeparator}wal.sqlite');
+    final writer = sqlite3.open(file.path);
+    writer.execute('PRAGMA journal_mode = WAL');
+    writer.execute(
+      'CREATE TABLE task_items ("id" TEXT NOT NULL PRIMARY KEY, '
+      '"title" TEXT NOT NULL, "status" TEXT NOT NULL, '
+      '"hlc" TEXT NOT NULL, "updatedAt" INTEGER NOT NULL)',
+    );
+    for (var i = 1; i <= 3; i++) {
+      writer.execute(
+        "INSERT INTO task_items VALUES ('old-$i', '旧数据-$i', 'active', "
+        "'000000000000000$i-00000-a1b2c3d4', $i)",
+      );
+    }
+    writer.execute('PRAGMA user_version = 2');
+    // 写入留在 wal 里（不 checkpoint，writer 不关），备份须把 wal 一起带走。
+    expect(File('${file.path}-wal').existsSync(), isTrue);
+
+    final backupPath = await backupBeforeMigration(
+      dbFile: file,
+      targetVersion: AppDatabase.currentSchemaVersion,
+    );
+    expect(backupPath, isNotNull);
+
+    writer.close();
+    final original = sqlite3.open(file.path, mode: OpenMode.readOnly);
+    final originalCount =
+        original.select('SELECT count(*) AS n FROM task_items').first['n'];
+    original.close();
+
+    final raw = sqlite3.open(backupPath!, mode: OpenMode.readOnly);
+    final rows = raw.select('SELECT id FROM task_items ORDER BY id');
+    expect(rows, hasLength(originalCount), reason: '备份行数与原库一致');
+    expect(rows.last['id'], 'old-3');
+    raw.close();
     await dir.delete(recursive: true);
   });
 

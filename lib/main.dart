@@ -8,6 +8,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'db/app_database.dart';
+import 'db/migration_backup.dart';
 import 'db/seed.dart';
 import 'domain/defaults.dart';
 import 'domain/markdown_exporter.dart';
@@ -46,6 +47,13 @@ Future<void> main(List<String> args) async {
   final dbFile = override != null
       ? File(override)
       : defaultDbFile(await getApplicationSupportDirectory());
+  // 迁移前备份（docs/features/data-sync.md「迁移」）：库版本低于当前 schema
+  // 时先复制带时间戳的备份，备份失败抛出、不迁移；无需备份返回 null。
+  // AppDatabase 构造不打开库（首查询才开），备份先于 drift 的迁移执行。
+  await backupBeforeMigration(
+    dbFile: dbFile,
+    targetVersion: AppDatabase.currentSchemaVersion,
+  );
   final db = AppDatabase.file(dbFile);
   await seedIfEmpty(db);
   final cycle =

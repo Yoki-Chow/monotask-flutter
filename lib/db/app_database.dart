@@ -21,6 +21,10 @@ part 'app_database.g.dart';
   LocalMeta,
 ])
 class AppDatabase extends _$AppDatabase {
+  /// 当前 schema 版本：迁移备份在库打开前就要拿到目标版本，
+  /// 实例 getter 之上再给一个常量单点（main.dart 与测试都用它）。
+  static const int currentSchemaVersion = 3;
+
   AppDatabase(super.e);
 
   AppDatabase.memory() : this(NativeDatabase.memory());
@@ -29,7 +33,7 @@ class AppDatabase extends _$AppDatabase {
     : this(NativeDatabase.createInBackground(file));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => currentSchemaVersion;
 
   late HlcClock hlcClock;
   late String deviceId;
@@ -40,6 +44,14 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         // v2：tags 补 parentID（两级分组父子边），已有库 ALTER 即达。
         await m.addColumn(tags, tags.parentID);
+      }
+      if (from < 3) {
+        // v3：task_items 补 spawnedFromID / archivedAt / statusBeforeTrash
+        // （contracts/schema.md 2026-12-07 裁定）。旧数据三列为空；
+        // 升级前备份已在 main() 落盘（migration_backup.dart），到这里才动库。
+        await m.addColumn(taskItems, taskItems.spawnedFromID);
+        await m.addColumn(taskItems, taskItems.archivedAt);
+        await m.addColumn(taskItems, taskItems.statusBeforeTrash);
       }
     },
     beforeOpen: (details) async {

@@ -98,6 +98,17 @@ class $TaskItemsTable extends TaskItems
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _spawnedFromIDMeta = const VerificationMeta(
+    'spawnedFromID',
+  );
+  @override
+  late final GeneratedColumn<String> spawnedFromID = GeneratedColumn<String>(
+    'spawnedFromID',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _trashedAtMeta = const VerificationMeta(
     'trashedAt',
   );
@@ -109,6 +120,29 @@ class $TaskItemsTable extends TaskItems
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _archivedAtMeta = const VerificationMeta(
+    'archivedAt',
+  );
+  @override
+  late final GeneratedColumn<int> archivedAt = GeneratedColumn<int>(
+    'archivedAt',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _statusBeforeTrashMeta = const VerificationMeta(
+    'statusBeforeTrash',
+  );
+  @override
+  late final GeneratedColumn<String> statusBeforeTrash =
+      GeneratedColumn<String>(
+        'statusBeforeTrash',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _ekEventIdentifierMeta = const VerificationMeta(
     'ekEventIdentifier',
   );
@@ -152,7 +186,10 @@ class $TaskItemsTable extends TaskItems
     scheduledAt,
     estimatedMinutes,
     recurrenceDays,
+    spawnedFromID,
     trashedAt,
+    archivedAt,
+    statusBeforeTrash,
     ekEventIdentifier,
     hlc,
     updatedAt,
@@ -221,10 +258,34 @@ class $TaskItemsTable extends TaskItems
         ),
       );
     }
+    if (data.containsKey('spawnedFromID')) {
+      context.handle(
+        _spawnedFromIDMeta,
+        spawnedFromID.isAcceptableOrUnknown(
+          data['spawnedFromID']!,
+          _spawnedFromIDMeta,
+        ),
+      );
+    }
     if (data.containsKey('trashedAt')) {
       context.handle(
         _trashedAtMeta,
         trashedAt.isAcceptableOrUnknown(data['trashedAt']!, _trashedAtMeta),
+      );
+    }
+    if (data.containsKey('archivedAt')) {
+      context.handle(
+        _archivedAtMeta,
+        archivedAt.isAcceptableOrUnknown(data['archivedAt']!, _archivedAtMeta),
+      );
+    }
+    if (data.containsKey('statusBeforeTrash')) {
+      context.handle(
+        _statusBeforeTrashMeta,
+        statusBeforeTrash.isAcceptableOrUnknown(
+          data['statusBeforeTrash']!,
+          _statusBeforeTrashMeta,
+        ),
       );
     }
     if (data.containsKey('ekEventIdentifier')) {
@@ -301,9 +362,21 @@ class $TaskItemsTable extends TaskItems
         DriftSqlType.int,
         data['${effectivePrefix}recurrenceDays'],
       ),
+      spawnedFromID: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}spawnedFromID'],
+      ),
       trashedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}trashedAt'],
+      ),
+      archivedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}archivedAt'],
+      ),
+      statusBeforeTrash: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}statusBeforeTrash'],
       ),
       ekEventIdentifier: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -341,7 +414,16 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
   final int? scheduledAt;
   final int? estimatedMinutes;
   final int? recurrenceDays;
+
+  /// 循环物化的后继实例指向来源实例的 id（前驱指针）；其余条目为空（schema.md）。
+  final String? spawnedFromID;
   final int? trashedAt;
+
+  /// 归档时间：月度时间线的分组与排序依据；原路恢复时清空（archive.md Gotchas）。
+  final int? archivedAt;
+
+  /// 进回收站前的 status：删除时写入，回收站恢复时写回并清空（schema.md）。
+  final String? statusBeforeTrash;
   final String? ekEventIdentifier;
   final String hlc;
   final int updatedAt;
@@ -355,7 +437,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
     this.scheduledAt,
     this.estimatedMinutes,
     this.recurrenceDays,
+    this.spawnedFromID,
     this.trashedAt,
+    this.archivedAt,
+    this.statusBeforeTrash,
     this.ekEventIdentifier,
     required this.hlc,
     required this.updatedAt,
@@ -390,8 +475,17 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
     if (!nullToAbsent || recurrenceDays != null) {
       map['recurrenceDays'] = Variable<int>(recurrenceDays);
     }
+    if (!nullToAbsent || spawnedFromID != null) {
+      map['spawnedFromID'] = Variable<String>(spawnedFromID);
+    }
     if (!nullToAbsent || trashedAt != null) {
       map['trashedAt'] = Variable<int>(trashedAt);
+    }
+    if (!nullToAbsent || archivedAt != null) {
+      map['archivedAt'] = Variable<int>(archivedAt);
+    }
+    if (!nullToAbsent || statusBeforeTrash != null) {
+      map['statusBeforeTrash'] = Variable<String>(statusBeforeTrash);
     }
     if (!nullToAbsent || ekEventIdentifier != null) {
       map['ekEventIdentifier'] = Variable<String>(ekEventIdentifier);
@@ -420,9 +514,18 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
       recurrenceDays: recurrenceDays == null && nullToAbsent
           ? const Value.absent()
           : Value(recurrenceDays),
+      spawnedFromID: spawnedFromID == null && nullToAbsent
+          ? const Value.absent()
+          : Value(spawnedFromID),
       trashedAt: trashedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(trashedAt),
+      archivedAt: archivedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(archivedAt),
+      statusBeforeTrash: statusBeforeTrash == null && nullToAbsent
+          ? const Value.absent()
+          : Value(statusBeforeTrash),
       ekEventIdentifier: ekEventIdentifier == null && nullToAbsent
           ? const Value.absent()
           : Value(ekEventIdentifier),
@@ -450,7 +553,12 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
       scheduledAt: serializer.fromJson<int?>(json['scheduledAt']),
       estimatedMinutes: serializer.fromJson<int?>(json['estimatedMinutes']),
       recurrenceDays: serializer.fromJson<int?>(json['recurrenceDays']),
+      spawnedFromID: serializer.fromJson<String?>(json['spawnedFromID']),
       trashedAt: serializer.fromJson<int?>(json['trashedAt']),
+      archivedAt: serializer.fromJson<int?>(json['archivedAt']),
+      statusBeforeTrash: serializer.fromJson<String?>(
+        json['statusBeforeTrash'],
+      ),
       ekEventIdentifier: serializer.fromJson<String?>(
         json['ekEventIdentifier'],
       ),
@@ -475,7 +583,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
       'scheduledAt': serializer.toJson<int?>(scheduledAt),
       'estimatedMinutes': serializer.toJson<int?>(estimatedMinutes),
       'recurrenceDays': serializer.toJson<int?>(recurrenceDays),
+      'spawnedFromID': serializer.toJson<String?>(spawnedFromID),
       'trashedAt': serializer.toJson<int?>(trashedAt),
+      'archivedAt': serializer.toJson<int?>(archivedAt),
+      'statusBeforeTrash': serializer.toJson<String?>(statusBeforeTrash),
       'ekEventIdentifier': serializer.toJson<String?>(ekEventIdentifier),
       'hlc': serializer.toJson<String>(hlc),
       'updatedAt': serializer.toJson<int>(updatedAt),
@@ -492,7 +603,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
     Value<int?> scheduledAt = const Value.absent(),
     Value<int?> estimatedMinutes = const Value.absent(),
     Value<int?> recurrenceDays = const Value.absent(),
+    Value<String?> spawnedFromID = const Value.absent(),
     Value<int?> trashedAt = const Value.absent(),
+    Value<int?> archivedAt = const Value.absent(),
+    Value<String?> statusBeforeTrash = const Value.absent(),
     Value<String?> ekEventIdentifier = const Value.absent(),
     String? hlc,
     int? updatedAt,
@@ -510,7 +624,14 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
     recurrenceDays: recurrenceDays.present
         ? recurrenceDays.value
         : this.recurrenceDays,
+    spawnedFromID: spawnedFromID.present
+        ? spawnedFromID.value
+        : this.spawnedFromID,
     trashedAt: trashedAt.present ? trashedAt.value : this.trashedAt,
+    archivedAt: archivedAt.present ? archivedAt.value : this.archivedAt,
+    statusBeforeTrash: statusBeforeTrash.present
+        ? statusBeforeTrash.value
+        : this.statusBeforeTrash,
     ekEventIdentifier: ekEventIdentifier.present
         ? ekEventIdentifier.value
         : this.ekEventIdentifier,
@@ -534,7 +655,16 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
       recurrenceDays: data.recurrenceDays.present
           ? data.recurrenceDays.value
           : this.recurrenceDays,
+      spawnedFromID: data.spawnedFromID.present
+          ? data.spawnedFromID.value
+          : this.spawnedFromID,
       trashedAt: data.trashedAt.present ? data.trashedAt.value : this.trashedAt,
+      archivedAt: data.archivedAt.present
+          ? data.archivedAt.value
+          : this.archivedAt,
+      statusBeforeTrash: data.statusBeforeTrash.present
+          ? data.statusBeforeTrash.value
+          : this.statusBeforeTrash,
       ekEventIdentifier: data.ekEventIdentifier.present
           ? data.ekEventIdentifier.value
           : this.ekEventIdentifier,
@@ -555,7 +685,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
           ..write('scheduledAt: $scheduledAt, ')
           ..write('estimatedMinutes: $estimatedMinutes, ')
           ..write('recurrenceDays: $recurrenceDays, ')
+          ..write('spawnedFromID: $spawnedFromID, ')
           ..write('trashedAt: $trashedAt, ')
+          ..write('archivedAt: $archivedAt, ')
+          ..write('statusBeforeTrash: $statusBeforeTrash, ')
           ..write('ekEventIdentifier: $ekEventIdentifier, ')
           ..write('hlc: $hlc, ')
           ..write('updatedAt: $updatedAt')
@@ -574,7 +707,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
     scheduledAt,
     estimatedMinutes,
     recurrenceDays,
+    spawnedFromID,
     trashedAt,
+    archivedAt,
+    statusBeforeTrash,
     ekEventIdentifier,
     hlc,
     updatedAt,
@@ -592,7 +728,10 @@ class TaskItem extends DataClass implements Insertable<TaskItem> {
           other.scheduledAt == this.scheduledAt &&
           other.estimatedMinutes == this.estimatedMinutes &&
           other.recurrenceDays == this.recurrenceDays &&
+          other.spawnedFromID == this.spawnedFromID &&
           other.trashedAt == this.trashedAt &&
+          other.archivedAt == this.archivedAt &&
+          other.statusBeforeTrash == this.statusBeforeTrash &&
           other.ekEventIdentifier == this.ekEventIdentifier &&
           other.hlc == this.hlc &&
           other.updatedAt == this.updatedAt);
@@ -608,7 +747,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
   final Value<int?> scheduledAt;
   final Value<int?> estimatedMinutes;
   final Value<int?> recurrenceDays;
+  final Value<String?> spawnedFromID;
   final Value<int?> trashedAt;
+  final Value<int?> archivedAt;
+  final Value<String?> statusBeforeTrash;
   final Value<String?> ekEventIdentifier;
   final Value<String> hlc;
   final Value<int> updatedAt;
@@ -623,7 +765,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
     this.scheduledAt = const Value.absent(),
     this.estimatedMinutes = const Value.absent(),
     this.recurrenceDays = const Value.absent(),
+    this.spawnedFromID = const Value.absent(),
     this.trashedAt = const Value.absent(),
+    this.archivedAt = const Value.absent(),
+    this.statusBeforeTrash = const Value.absent(),
     this.ekEventIdentifier = const Value.absent(),
     this.hlc = const Value.absent(),
     this.updatedAt = const Value.absent(),
@@ -639,7 +784,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
     this.scheduledAt = const Value.absent(),
     this.estimatedMinutes = const Value.absent(),
     this.recurrenceDays = const Value.absent(),
+    this.spawnedFromID = const Value.absent(),
     this.trashedAt = const Value.absent(),
+    this.archivedAt = const Value.absent(),
+    this.statusBeforeTrash = const Value.absent(),
     this.ekEventIdentifier = const Value.absent(),
     required String hlc,
     required int updatedAt,
@@ -660,7 +808,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
     Expression<int>? scheduledAt,
     Expression<int>? estimatedMinutes,
     Expression<int>? recurrenceDays,
+    Expression<String>? spawnedFromID,
     Expression<int>? trashedAt,
+    Expression<int>? archivedAt,
+    Expression<String>? statusBeforeTrash,
     Expression<String>? ekEventIdentifier,
     Expression<String>? hlc,
     Expression<int>? updatedAt,
@@ -676,7 +827,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
       if (scheduledAt != null) 'scheduledAt': scheduledAt,
       if (estimatedMinutes != null) 'estimatedMinutes': estimatedMinutes,
       if (recurrenceDays != null) 'recurrenceDays': recurrenceDays,
+      if (spawnedFromID != null) 'spawnedFromID': spawnedFromID,
       if (trashedAt != null) 'trashedAt': trashedAt,
+      if (archivedAt != null) 'archivedAt': archivedAt,
+      if (statusBeforeTrash != null) 'statusBeforeTrash': statusBeforeTrash,
       if (ekEventIdentifier != null) 'ekEventIdentifier': ekEventIdentifier,
       if (hlc != null) 'hlc': hlc,
       if (updatedAt != null) 'updatedAt': updatedAt,
@@ -694,7 +848,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
     Value<int?>? scheduledAt,
     Value<int?>? estimatedMinutes,
     Value<int?>? recurrenceDays,
+    Value<String?>? spawnedFromID,
     Value<int?>? trashedAt,
+    Value<int?>? archivedAt,
+    Value<String?>? statusBeforeTrash,
     Value<String?>? ekEventIdentifier,
     Value<String>? hlc,
     Value<int>? updatedAt,
@@ -710,7 +867,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
       scheduledAt: scheduledAt ?? this.scheduledAt,
       estimatedMinutes: estimatedMinutes ?? this.estimatedMinutes,
       recurrenceDays: recurrenceDays ?? this.recurrenceDays,
+      spawnedFromID: spawnedFromID ?? this.spawnedFromID,
       trashedAt: trashedAt ?? this.trashedAt,
+      archivedAt: archivedAt ?? this.archivedAt,
+      statusBeforeTrash: statusBeforeTrash ?? this.statusBeforeTrash,
       ekEventIdentifier: ekEventIdentifier ?? this.ekEventIdentifier,
       hlc: hlc ?? this.hlc,
       updatedAt: updatedAt ?? this.updatedAt,
@@ -752,8 +912,17 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
     if (recurrenceDays.present) {
       map['recurrenceDays'] = Variable<int>(recurrenceDays.value);
     }
+    if (spawnedFromID.present) {
+      map['spawnedFromID'] = Variable<String>(spawnedFromID.value);
+    }
     if (trashedAt.present) {
       map['trashedAt'] = Variable<int>(trashedAt.value);
+    }
+    if (archivedAt.present) {
+      map['archivedAt'] = Variable<int>(archivedAt.value);
+    }
+    if (statusBeforeTrash.present) {
+      map['statusBeforeTrash'] = Variable<String>(statusBeforeTrash.value);
     }
     if (ekEventIdentifier.present) {
       map['ekEventIdentifier'] = Variable<String>(ekEventIdentifier.value);
@@ -782,7 +951,10 @@ class TaskItemsCompanion extends UpdateCompanion<TaskItem> {
           ..write('scheduledAt: $scheduledAt, ')
           ..write('estimatedMinutes: $estimatedMinutes, ')
           ..write('recurrenceDays: $recurrenceDays, ')
+          ..write('spawnedFromID: $spawnedFromID, ')
           ..write('trashedAt: $trashedAt, ')
+          ..write('archivedAt: $archivedAt, ')
+          ..write('statusBeforeTrash: $statusBeforeTrash, ')
           ..write('ekEventIdentifier: $ekEventIdentifier, ')
           ..write('hlc: $hlc, ')
           ..write('updatedAt: $updatedAt, ')
@@ -2998,7 +3170,10 @@ typedef $$TaskItemsTableCreateCompanionBuilder =
       Value<int?> scheduledAt,
       Value<int?> estimatedMinutes,
       Value<int?> recurrenceDays,
+      Value<String?> spawnedFromID,
       Value<int?> trashedAt,
+      Value<int?> archivedAt,
+      Value<String?> statusBeforeTrash,
       Value<String?> ekEventIdentifier,
       required String hlc,
       required int updatedAt,
@@ -3015,7 +3190,10 @@ typedef $$TaskItemsTableUpdateCompanionBuilder =
       Value<int?> scheduledAt,
       Value<int?> estimatedMinutes,
       Value<int?> recurrenceDays,
+      Value<String?> spawnedFromID,
       Value<int?> trashedAt,
+      Value<int?> archivedAt,
+      Value<String?> statusBeforeTrash,
       Value<String?> ekEventIdentifier,
       Value<String> hlc,
       Value<int> updatedAt,
@@ -3078,8 +3256,23 @@ class $$TaskItemsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get spawnedFromID => $composableBuilder(
+    column: $table.spawnedFromID,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<int> get trashedAt => $composableBuilder(
     column: $table.trashedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get statusBeforeTrash => $composableBuilder(
+    column: $table.statusBeforeTrash,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -3153,8 +3346,23 @@ class $$TaskItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get spawnedFromID => $composableBuilder(
+    column: $table.spawnedFromID,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get trashedAt => $composableBuilder(
     column: $table.trashedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get statusBeforeTrash => $composableBuilder(
+    column: $table.statusBeforeTrash,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -3216,8 +3424,23 @@ class $$TaskItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get spawnedFromID => $composableBuilder(
+    column: $table.spawnedFromID,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get trashedAt =>
       $composableBuilder(column: $table.trashedAt, builder: (column) => column);
+
+  GeneratedColumn<int> get archivedAt => $composableBuilder(
+    column: $table.archivedAt,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get statusBeforeTrash => $composableBuilder(
+    column: $table.statusBeforeTrash,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<String> get ekEventIdentifier => $composableBuilder(
     column: $table.ekEventIdentifier,
@@ -3268,7 +3491,10 @@ class $$TaskItemsTableTableManager
                 Value<int?> scheduledAt = const Value.absent(),
                 Value<int?> estimatedMinutes = const Value.absent(),
                 Value<int?> recurrenceDays = const Value.absent(),
+                Value<String?> spawnedFromID = const Value.absent(),
                 Value<int?> trashedAt = const Value.absent(),
+                Value<int?> archivedAt = const Value.absent(),
+                Value<String?> statusBeforeTrash = const Value.absent(),
                 Value<String?> ekEventIdentifier = const Value.absent(),
                 Value<String> hlc = const Value.absent(),
                 Value<int> updatedAt = const Value.absent(),
@@ -3283,7 +3509,10 @@ class $$TaskItemsTableTableManager
                 scheduledAt: scheduledAt,
                 estimatedMinutes: estimatedMinutes,
                 recurrenceDays: recurrenceDays,
+                spawnedFromID: spawnedFromID,
                 trashedAt: trashedAt,
+                archivedAt: archivedAt,
+                statusBeforeTrash: statusBeforeTrash,
                 ekEventIdentifier: ekEventIdentifier,
                 hlc: hlc,
                 updatedAt: updatedAt,
@@ -3300,7 +3529,10 @@ class $$TaskItemsTableTableManager
                 Value<int?> scheduledAt = const Value.absent(),
                 Value<int?> estimatedMinutes = const Value.absent(),
                 Value<int?> recurrenceDays = const Value.absent(),
+                Value<String?> spawnedFromID = const Value.absent(),
                 Value<int?> trashedAt = const Value.absent(),
+                Value<int?> archivedAt = const Value.absent(),
+                Value<String?> statusBeforeTrash = const Value.absent(),
                 Value<String?> ekEventIdentifier = const Value.absent(),
                 required String hlc,
                 required int updatedAt,
@@ -3315,7 +3547,10 @@ class $$TaskItemsTableTableManager
                 scheduledAt: scheduledAt,
                 estimatedMinutes: estimatedMinutes,
                 recurrenceDays: recurrenceDays,
+                spawnedFromID: spawnedFromID,
                 trashedAt: trashedAt,
+                archivedAt: archivedAt,
+                statusBeforeTrash: statusBeforeTrash,
                 ekEventIdentifier: ekEventIdentifier,
                 hlc: hlc,
                 updatedAt: updatedAt,

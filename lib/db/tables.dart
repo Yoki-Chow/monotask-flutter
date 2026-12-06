@@ -17,7 +17,17 @@ class TaskItems extends Table {
       integer().nullable().named('estimatedMinutes')();
   IntColumn get recurrenceDays =>
       integer().nullable().named('recurrenceDays')();
+
+  /// 循环物化的后继实例指向来源实例的 id（前驱指针）；其余条目为空（schema.md）。
+  TextColumn get spawnedFromID => text().nullable().named('spawnedFromID')();
   IntColumn get trashedAt => integer().nullable().named('trashedAt')();
+
+  /// 归档时间：月度时间线的分组与排序依据；原路恢复时清空（archive.md Gotchas）。
+  IntColumn get archivedAt => integer().nullable().named('archivedAt')();
+
+  /// 进回收站前的 status：删除时写入，回收站恢复时写回并清空（schema.md）。
+  TextColumn get statusBeforeTrash =>
+      text().nullable().named('statusBeforeTrash')();
   TextColumn get ekEventIdentifier =>
       text().nullable().named('ekEventIdentifier')();
   TextColumn get hlc => text()();
