@@ -156,12 +156,14 @@ void main() {
     expect(find.byKey(const Key('trashList')), findsOneWidget);
     expect(find.text('30 天后清除'), findsOneWidget);
 
-    // 恢复 → 回收站清空
+    // 恢复 → 回收站清空；UX-BOX-7：回原处（reference 回参考资料，不是回炉）
     await tester.tap(find.byKey(Key('restore-${item.id}')));
     await settle(tester);
     expect(find.byKey(const Key('trashList')), findsNothing);
     final restored = await db.taskItemById(item.id);
-    expect(restored!.kind, Kind.inbox, reason: '恢复 = 回炉到收件箱');
+    expect(restored!.kind, Kind.reference, reason: '恢复回原处（UX-BOX-7）');
+    expect(restored.status, Status.active);
+    expect(restored.trashedAt, isNull);
     await closeDb(tester);
   });
 

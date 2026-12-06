@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/app_clock.dart';
+import '../domain/defaults.dart';
 import '../domain/enums.dart';
 import '../domain/hlc.dart';
 import 'tables.dart';
@@ -434,18 +435,41 @@ class AppDatabase extends _$AppDatabase {
     return (await taskItemById(id))!;
   }
 
-  /// 回收站到期物理清除：cycleDays=0 表示永不（settings.md 清理周期）。
-  /// 物理删除先落 tombstone 留痕（schema.md），再删行。
-  Future<int> purgeExpiredTrash(int cycleDays) async {
+  /// 回收站自动清理的起算时刻 meta key（settings.md 垃圾箱自动清理）。
+  /// 空串 = 无起算时刻（关闭后再开启前的作废态）。
+  static const trashCleanupStartedAtKey = 'trashCleanupStartedAt';
+
+  /// 启动时自动清理（settings.md 垃圾箱自动清理）：清理只在启动时执行，
+  /// 要同时满足自动清理开启 + 从起算时刻到本次启动已满当前周期天数；
+  /// 满足后物理清除「进回收站已超过当前周期天数」的条目，未超期保留。
+  /// 周期处于开启状态却没有起算时刻时（默认值、旧版本升上来的库），
+  /// 本次启动只记下起算时刻，不清理。周期 0（永不）= 关闭，不清。
+  /// 手动「清空回收站」不受门控（purgeAllTrashed）。返回本次物理清除的条数。
+  Future<int> startupTrashCleanup() async {
     await ensureReady();
-    if (cycleDays <= 0) return 0;
-    final cutoff = _nowMillis() - cycleDays * 24 * 60 * 60 * 1000;
-    return _purgeWhere((t) =>
-        t.status.equalsValue(Status.trashed) &
-        t.trashedAt.isSmallerThanValue(cutoff));
+    final cycle =
+        int.tryParse(await metaGet('trashCycleDays') ?? '') ??
+        defaultTrashCycleDays;
+    if (cycle <= 0) return 0;
+    final startedAt = int.tryParse(
+      await metaGet(trashCleanupStartedAtKey) ?? '',
+    );
+    final now = _nowMillis();
+    if (startedAt == null) {
+      await metaSet(trashCleanupStartedAtKey, '$now');
+      return 0;
+    }
+    final span = cycle * 24 * 60 * 60 * 1000;
+    if (now - startedAt < span) return 0;
+    final cutoff = now - span;
+    return _purgeWhere(
+      (t) =>
+          t.status.equalsValue(Status.trashed) &
+          t.trashedAt.isSmallerThanValue(cutoff),
+    );
   }
 
-  /// 手动清空回收站（boxes.md trash）：同样先留痕再物理删。
+  /// 手动清空回收站（boxes.md trash）：不受起算门控，同样先留痕再物理删。
   Future<int> purgeAllTrashed() async {
     await ensureReady();
     return _purgeWhere((t) => t.status.equalsValue(Status.trashed));

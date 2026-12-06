@@ -72,26 +72,70 @@ void main() {
         reason: '正文命中');
   });
 
-  test('purgeExpiredTrash：超期清除并留 tombstone，永不模式不清', () async {
-    final item = await db.createItem(kind: Kind.someday, title: '旧的');
+  int trashDaysAgo(int days) =>
+      DateTime.now().subtract(Duration(days: days)).millisecondsSinceEpoch;
+
+  /// 建一条已进回收站的条目，trashedAt 直写到 days 天前（门控测试的前置状态）。
+  Future<String> trashedItem(String title, int daysAgo) async {
+    final item = await db.createItem(kind: Kind.someday, title: title);
     await ts.trash(item.id);
     await (db.update(db.taskItems)..where((x) => x.id.equals(item.id))).write(
-      TaskItemsCompanion(
-        trashedAt: Value(
-          DateTime.now()
-              .subtract(const Duration(days: 40))
-              .millisecondsSinceEpoch,
-        ),
-      ),
+      TaskItemsCompanion(trashedAt: Value(trashDaysAgo(daysAgo))),
+    );
+    return item.id;
+  }
+
+  test('startupTrashCleanup：开启且起算已满周期才清超期条目，未超期保留（AC-SET-2/AC-BOX-6）', () async {
+    await db.metaSet('trashCycleDays', '30');
+    final expired = await trashedItem('超期', 31);
+    final fresh = await trashedItem('未超期', 29);
+    // 起算时刻 31 天前：本次启动已满 30 天，门开。
+    await db.metaSet(
+      AppDatabase.trashCleanupStartedAtKey,
+      '${trashDaysAgo(31)}',
     );
 
-    expect(await db.purgeExpiredTrash(0), 0, reason: '0 = 永不');
-    expect(await db.purgeExpiredTrash(30), 1);
-    expect(await db.taskItemById(item.id), isNull);
+    expect(await db.startupTrashCleanup(), 1);
+    expect(await db.taskItemById(expired), isNull, reason: '超期条目物理清除');
+    expect(await db.taskItemById(fresh), isNotNull, reason: '未超期保留');
     final tomb = await db.customSelect(
       "SELECT recordID FROM tombstones WHERE recordType = 'task_item'",
     ).get();
-    expect(tomb.map((r) => r.read<String>('recordID')), [item.id]);
+    expect(tomb.map((r) => r.read<String>('recordID')), [expired]);
+  });
+
+  test('startupTrashCleanup：开启未满周期不清（起算门控）', () async {
+    await db.metaSet('trashCycleDays', '30');
+    final expired = await trashedItem('超期', 31);
+    await db.metaSet(
+      AppDatabase.trashCleanupStartedAtKey,
+      '${trashDaysAgo(1)}',
+    );
+
+    expect(await db.startupTrashCleanup(), 0);
+    expect(await db.taskItemById(expired), isNotNull);
+  });
+
+  test('startupTrashCleanup：周期开启却没有起算时刻时只记起算，不清（默认值/旧库）', () async {
+    await db.metaSet('trashCycleDays', '30');
+    final expired = await trashedItem('超期', 40);
+
+    expect(await db.startupTrashCleanup(), 0);
+    final startedAt = await db.metaGet(AppDatabase.trashCleanupStartedAtKey);
+    expect(int.parse(startedAt!), lessThanOrEqualTo(DateTime.now().millisecondsSinceEpoch));
+    expect(await db.taskItemById(expired), isNotNull, reason: '本次只记起算时刻，不清');
+  });
+
+  test('startupTrashCleanup：永不（0）不清，起算时刻残留也不清', () async {
+    final item = await trashedItem('旧条目', 40);
+    await db.metaSet('trashCycleDays', '0');
+    await db.metaSet(
+      AppDatabase.trashCleanupStartedAtKey,
+      '${trashDaysAgo(90)}',
+    );
+
+    expect(await db.startupTrashCleanup(), 0);
+    expect(await db.taskItemById(item), isNotNull);
   });
 
   test('updateItemFields：改字段并打 hlc', () async {

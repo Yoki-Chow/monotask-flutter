@@ -3,13 +3,18 @@
 // docs/ui/windows/settings.md（UI-SET-n：两栏几何、分类项、卡与行、组标签、色值、文案）。
 // 工作包 .trae/prompts/windows-code/03-settings-page.md：PR1 两栏布局 → PR2 返回与搜索
 // → PR3 短枚举换下拉。快捷键分类随 P5 落地，本文件不含。
+// P8 追加：AC-SET-2（垃圾箱自动清理起算门控）与起算时刻记法（UX-SET-4）。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module settings
 import 'dart:math' as math;
 
+import 'package:drift/drift.dart' as drift;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/db/app_database.dart';
+import 'package:monotask/domain/enums.dart';
+import 'package:monotask/domain/transition.dart';
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -17,6 +22,45 @@ import 'harness.dart';
 
 void main() {
   windowsBinding();
+
+  /// 前置直写（非用户路径）：造一条已进回收站的探针条目，trashedAt 改到 daysAgo 天前。
+  Future<String> makeTrashProbe(String title, int daysAgo) async {
+    final db = await openDb();
+    final ts = TransitionService(db);
+    final item = await db.createItem(kind: Kind.reference, title: title);
+    await ts.trash(item.id);
+    await (db.update(db.taskItems)..where((t) => t.id.equals(item.id))).write(
+      TaskItemsCompanion(
+        trashedAt: drift.Value(
+          DateTime.now()
+              .subtract(Duration(days: daysAgo))
+              .millisecondsSinceEpoch,
+        ),
+      ),
+    );
+    await db.close();
+    return item.id;
+  }
+
+  /// 前置直写（非用户路径）：设自动清理门控 meta（周期 + 起算时刻，daysAgo 天前）。
+  Future<void> setCleanupGate(String cycleDays, int? startedDaysAgo) async {
+    final db = await openDb();
+    await db.metaSet('trashCycleDays', cycleDays);
+    await db.metaSet(
+      AppDatabase.trashCleanupStartedAtKey,
+      startedDaysAgo == null
+          ? ''
+          : '${DateTime.now().subtract(Duration(days: startedDaysAgo)).millisecondsSinceEpoch}',
+    );
+    await db.close();
+  }
+
+  Future<void> openTrashAndCheck(WidgetTester tester) async {
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await settle(tester);
+  }
 
   Finder contentTitle(String text) => find.descendant(
     of: find.byKey(const Key('settingsContent')),
@@ -685,5 +729,117 @@ void main() {
       reason: 'UI-SET-19 内容区保持当前分类不变',
     );
     await shot(tester, 'settings-08-search-empty');
+  });
+
+  testWidgets('AC-SET-2 + UX-SET-4：起算时刻记法：天数间切换不重置；「永不」作废；再开启重新起算', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    final db0 = await openDb();
+    final t0 = await db0.metaGet(AppDatabase.trashCleanupStartedAtKey);
+    await db0.close();
+    expect(t0, isNotNull, reason: '启动时周期默认开启（30）且库无起算时刻，启动只记起算');
+
+    await openSettings(tester);
+    await openCategory(tester, 'reviewArchive');
+
+    // 30 → 7 → 90：开启状态在天数间切换，起算时刻不重置（settings.md）。
+    await pickOption(tester, 'trashCycleDays', '7');
+    var db = await openDb();
+    expect(await db.metaGet('trashCycleDays'), '7');
+    expect(await db.metaGet(AppDatabase.trashCleanupStartedAtKey), t0,
+        reason: '改天数不重置起算');
+    await db.close();
+    await pickOption(tester, 'trashCycleDays', '90');
+    db = await openDb();
+    expect(await db.metaGet(AppDatabase.trashCleanupStartedAtKey), t0);
+    await db.close();
+
+    // 90 → 永不：关闭，起算时刻作废（清空）。
+    await pickOption(tester, 'trashCycleDays', '0');
+    db = await openDb();
+    expect(await db.metaGet('trashCycleDays'), '0');
+    expect(await db.metaGet(AppDatabase.trashCleanupStartedAtKey), '',
+        reason: '选「永不」= 关闭，起算时刻作废');
+    await db.close();
+
+    // 永不 → 7：重新开启，起算时刻重新记（不再等于 t0）。
+    await pickOption(tester, 'trashCycleDays', '7');
+    db = await openDb();
+    final reEnabled = await db.metaGet(AppDatabase.trashCleanupStartedAtKey);
+    await db.close();
+    expect(reEnabled, isNot(''));
+    expect(int.parse(reEnabled!), greaterThan(int.parse(t0!)),
+        reason: '再开启时重新起算');
+  });
+
+  testWidgets('AC-SET-2：开启已满 30 天启动：进回收站超 30 天的条目物理清除，未超期保留', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    final expiredId = await makeTrashProbe('P8清理探针-31天', 31);
+    final freshId = await makeTrashProbe('P8清理探针-29天', 29);
+    // 前置直写（非用户路径）：「满 N 天」用起算时刻直写控制（隔离库，不用注入时钟）。
+    await setCleanupGate('30', 31);
+
+    await launchApp(tester);
+    await openTrashAndCheck(tester);
+    expect(inList('trashList', 'P8清理探针-31天'), findsNothing);
+    expect(inList('trashList', 'P8清理探针-29天'), findsOneWidget);
+    final db = await openDb();
+    expect(await db.taskItemById(expiredId), isNull, reason: '超 30 天物理清除');
+    expect(await db.taskItemById(freshId), isNotNull, reason: '未超期保留');
+    final tomb = await db.customSelect(
+      "SELECT recordID FROM tombstones WHERE recordType = 'task_item' AND recordID = ?",
+      variables: [drift.Variable.withString(expiredId)],
+    ).get();
+    await db.close();
+    expect(tomb, hasLength(1), reason: '物理清除留 tombstone');
+    await shot(tester, 'settings-10-cleanup-due');
+  });
+
+  testWidgets('AC-SET-2：开启未满 30 天启动不清除（对照）', (tester) async {
+    await launchApp(tester);
+    final expiredId = await makeTrashProbe('P8清理探针B-31天', 31);
+    final freshId = await makeTrashProbe('P8清理探针B-29天', 29);
+    await setCleanupGate('30', 1);
+
+    await launchApp(tester);
+    await openTrashAndCheck(tester);
+    expect(inList('trashList', 'P8清理探针B-31天'), findsOneWidget);
+    expect(inList('trashList', 'P8清理探针B-29天'), findsOneWidget);
+    final db = await openDb();
+    expect(await db.taskItemById(expiredId), isNotNull, reason: '起算未满 30 天不清');
+    expect(await db.taskItemById(freshId), isNotNull);
+    await db.close();
+    await shot(tester, 'settings-11-cleanup-not-due');
+  });
+
+  testWidgets('AC-SET-2：关闭（选过「永不」，起算已作废）启动不清除', (tester) async {
+    await launchApp(tester);
+    final probeId = await makeTrashProbe('P8清理探针C-31天', 31);
+    // 关闭态：周期 0，起算时刻已作废（空串）。
+    await setCleanupGate('0', null);
+
+    await launchApp(tester);
+    await openTrashAndCheck(tester);
+    expect(inList('trashList', 'P8清理探针C-31天'), findsOneWidget);
+    final db = await openDb();
+    expect(await db.taskItemById(probeId), isNotNull);
+    await db.close();
+  });
+
+  testWidgets('AC-SET-2：「永不」周期下起算时刻残留旧值也不清除（cycle<=0 短路）', (tester) async {
+    await launchApp(tester);
+    final probeId = await makeTrashProbe('P8清理探针D-31天', 31);
+    // 永不态：周期 0，但起算时刻残留（防御：门控先看周期）。
+    await setCleanupGate('0', 90);
+
+    await launchApp(tester);
+    await openTrashAndCheck(tester);
+    expect(inList('trashList', 'P8清理探针D-31天'), findsOneWidget);
+    final db = await openDb();
+    expect(await db.taskItemById(probeId), isNotNull);
+    await db.close();
   });
 }

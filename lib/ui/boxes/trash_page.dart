@@ -196,7 +196,8 @@ class _TrashPageState extends State<TrashPage> {
                               cycleDays: _cycleDays,
                               confirming: _confirming,
                               onOpen: () {},
-                              onRestore: () => _ts.toInbox(item.id),
+                              // UX-BOX-7：恢复回原处（不是回炉到收件箱）。
+                              onRestore: () => _ts.restoreFromTrash(item.id),
                             );
                           },
                         ),

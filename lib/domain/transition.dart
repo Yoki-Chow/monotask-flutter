@@ -303,7 +303,8 @@ class TransitionService {
 
   /// 删除（软）：status → trashed + trashedAt，statusBeforeTrash 记删除前状态
   ///（含 archived，回收站恢复按它回原状态）。物理删除只发生在回收站到期 + purge 门控后。
-  /// 删除项目时，项目与在场的子行动同事务进回收站（schema.md 删除迁移）；
+  /// 删除项目时，项目与在场的子行动同事务进回收站（schema.md 删除迁移），
+  /// 同一批写同一个 trashedAt（P8：回收站恢复靠它区分是否同批）；
   /// 已单独删除的子行动不重复写。
   Future<TaskItem> trash(String id) async {
     await db.ensureReady();
@@ -312,22 +313,24 @@ class TransitionService {
       if (item.status == Status.trashed) {
         return item;
       }
+      final trashedAt = _nowMillis();
       await _patch(
         id,
         status: Value(Status.trashed),
-        trashedAt: Value(_nowMillis()),
+        trashedAt: Value(trashedAt),
         statusBeforeTrash: Value(item.status.name),
       );
       if (item.kind == Kind.project) {
-        await _trashProjectChildren(id);
+        await _trashProjectChildren(id, trashedAt);
       }
       return _reload(id);
     });
   }
 
   /// 项目删除的级联：在场子行动（status != trashed）同事务跟进回收站，
-  /// 各自记 statusBeforeTrash；先被单独删除的不动（AC-BOX-9）。
-  Future<void> _trashProjectChildren(String projectID) async {
+  /// 与项目写同一个 trashedAt，各自记 statusBeforeTrash；
+  /// 先被单独删除的不动（AC-BOX-9）。
+  Future<void> _trashProjectChildren(String projectID, int trashedAt) async {
     final children =
         await (db.select(
           db.taskItems,
@@ -337,10 +340,53 @@ class TransitionService {
       await _patch(
         child.id,
         status: Value(Status.trashed),
-        trashedAt: Value(_nowMillis()),
+        trashedAt: Value(trashedAt),
         statusBeforeTrash: Value(child.status.name),
       );
     }
+  }
+
+  /// 回收站恢复（schema.md「回收站恢复」）：trashed → statusBeforeTrash（删除前
+  /// 状态），清 trashedAt 与 statusBeforeTrash；kind 与 parentID 删除时没动，
+  /// 恢复即回原处（项目回项目列表、子行动回所属项目下、其余回删除前所在盒子，
+  /// 归档条目回归档时间线）。statusBeforeTrash 为空（v3 迁移前的旧行）按
+  /// glossary「trashed 回 active」兜底。恢复项目时，同批进回收站（同一 trashedAt）
+  /// 的子行动一起恢复；先被单独删除（trashedAt 不同）的不跟随，留在回收站
+  ///（AC-BOX-8/9，UX-BOX-7）。
+  Future<TaskItem> restoreFromTrash(String id) async {
+    await db.ensureReady();
+    return db.transaction(() async {
+      final item = await _reload(id);
+      if (item.status != Status.trashed) {
+        throw StateError(
+          'restoreFromTrash only from trashed, got ${item.status}',
+        );
+      }
+      await _restoreOne(id, item.statusBeforeTrash);
+      if (item.kind == Kind.project && item.trashedAt != null) {
+        final children = await (db.select(db.taskItems)..where((t) =>
+              t.parentID.equals(id) &
+              t.status.equalsValue(Status.trashed) &
+              t.trashedAt.equals(item.trashedAt!)))
+            .get();
+        for (final child in children) {
+          await _restoreOne(child.id, child.statusBeforeTrash);
+        }
+      }
+      return _reload(id);
+    });
+  }
+
+  Future<void> _restoreOne(String id, String? statusBeforeTrash) async {
+    final status = statusBeforeTrash == null
+        ? Status.active
+        : Status.values.byName(statusBeforeTrash);
+    await _patch(
+      id,
+      status: Value(status),
+      trashedAt: const Value(null),
+      statusBeforeTrash: const Value(null),
+    );
   }
 
   // Value.absent() = 不动该列，Value(null) = 清空；hlc/updatedAt 每次必打。

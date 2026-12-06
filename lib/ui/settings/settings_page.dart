@@ -8,6 +8,8 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
+import '../../domain/defaults.dart';
 import '../../domain/markdown_exporter.dart';
 import '../../domain/tag_service.dart';
 import '../shared/controls.dart';
@@ -245,6 +247,26 @@ class _SettingsPageState extends State<SettingsPage> {
     final failed = _failed;
     if (failed == null) return;
     await _saveMeta(failed.key, failed.value);
+  }
+
+  /// 垃圾箱清理周期（settings.md 垃圾箱自动清理的起算时刻记法）：
+  /// 从「永不」改为任一天数 = 开启，起算时刻记在 local_meta
+  /// `AppDatabase.trashCleanupStartedAtKey`，是那次选择的时刻；
+  /// 开启状态在天数之间切换不重置起算；选「永不」（0）= 关闭，起算时刻作废。
+  /// 改动周期不触发清理，清理只在启动时执行（AppDatabase.startupTrashCleanup）。
+  Future<void> _pickTrashCycle(String v) async {
+    final current = int.tryParse(await widget.db.metaGet('trashCycleDays') ?? '');
+    final wasEnabled = (current ?? defaultTrashCycleDays) > 0;
+    await _saveMeta('trashCycleDays', v);
+    final cycle = int.tryParse(v) ?? 0;
+    if (cycle <= 0) {
+      await _saveMeta(AppDatabase.trashCleanupStartedAtKey, '');
+    } else if (!wasEnabled) {
+      await _saveMeta(
+        AppDatabase.trashCleanupStartedAtKey,
+        '${appNow().millisecondsSinceEpoch}',
+      );
+    }
   }
 
   @override
@@ -588,8 +610,9 @@ class _SettingsPageState extends State<SettingsPage> {
                 ],
                 selected: '30',
                 asyncSelected: true,
-                // UI-SET-4 / features：改动周期不触发清理，清理只在启动时执行。
-                onPick: (v) => _saveMeta('trashCycleDays', v),
+                // UI-SET-4 / features：改动周期不触发清理，清理只在启动时执行；
+                // 起算时刻记法见 _pickTrashCycle（settings.md 垃圾箱自动清理）。
+                onPick: _pickTrashCycle,
               ),
             ),
           ], cardKey: 'trash'),

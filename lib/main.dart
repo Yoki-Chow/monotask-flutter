@@ -10,7 +10,6 @@ import 'package:window_manager/window_manager.dart';
 import 'db/app_database.dart';
 import 'db/migration_backup.dart';
 import 'db/seed.dart';
-import 'domain/defaults.dart';
 import 'domain/markdown_exporter.dart';
 import 'ui/app_shell.dart';
 import 'ui/prototype/android_shell_prototype.dart';
@@ -56,10 +55,9 @@ Future<void> main(List<String> args) async {
   );
   final db = AppDatabase.file(dbFile);
   await seedIfEmpty(db);
-  final cycle =
-      int.tryParse(await db.metaGet('trashCycleDays') ?? '') ??
-      defaultTrashCycleDays;
-  await db.purgeExpiredTrash(cycle);
+  // 回收站自动清理（settings.md 垃圾箱自动清理）：只在启动时执行，受起算门控；
+  // 周期开启却没有起算时刻（默认值、旧库）时这里只记起算时刻，不清。
+  await db.startupTrashCleanup();
   // 每日首次启动自动导出（settings.md export，默认开；未选目录则跳过）。
   await MarkdownExporter(db).autoExportIfDue();
 

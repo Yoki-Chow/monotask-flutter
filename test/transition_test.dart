@@ -277,6 +277,111 @@ void main() {
     expect(byId['c-4']!.status, Status.active, reason: '非子行动不受影响');
   });
 
+  test('trash project: 同批进回收站的子行动与项目写同一个 trashedAt（P8，恢复靠它区分同批）', () async {
+    // 时钟每次调用前进：旧实现逐条取 now 会得到互不相同的 trashedAt。
+    var calls = 0;
+    final ticking = TransitionService(db, nowMillis: () => now + calls++);
+    await seedItem(id: 'proj-b', kind: Kind.project, status: Status.active);
+    await seedItem(id: 'cb-1', kind: Kind.action, status: Status.active, parentID: 'proj-b');
+    await seedItem(id: 'cb-2', kind: Kind.action, status: Status.completed, parentID: 'proj-b');
+
+    await ticking.trash('proj-b');
+
+    final rows = await (db.select(db.taskItems)
+          ..where((t) => t.id.isIn(['proj-b', 'cb-1', 'cb-2'])))
+        .get();
+    final trashedAts = rows.map((r) => r.trashedAt).toSet();
+    expect(trashedAts, hasLength(1), reason: '项目与在场子行动同一事务写同一个 trashedAt');
+  });
+
+  test('restoreFromTrash: someday 回 someday，status 回删除前、清 trashedAt/statusBeforeTrash（UX-BOX-7 回原处）', () async {
+    final item = await seedItem(id: 's-9', kind: Kind.someday, status: Status.active);
+    await tx.trash(item.id);
+
+    final restored = await tx.restoreFromTrash(item.id);
+
+    expect(restored.status, Status.active);
+    expect(restored.kind, Kind.someday, reason: '删除不改动 kind，回原盒子');
+    expect(restored.trashedAt, isNull);
+    expect(restored.statusBeforeTrash, isNull, reason: '恢复清 statusBeforeTrash（schema.md）');
+  });
+
+  test('restoreFromTrash: 删除前是 inbox 的收集条目回到收件箱（AC-BOX-7）', () async {
+    final item = await seedItem(id: 'i-9');
+    await tx.trash(item.id);
+
+    final restored = await tx.restoreFromTrash(item.id);
+
+    expect(restored.status, Status.inbox);
+    expect(restored.kind, Kind.inbox);
+    expect(restored.trashedAt, isNull);
+  });
+
+  test('restoreFromTrash: 删除前是 archived 的条目回归档（archivedAt 不动，原路回原处）', () async {
+    final item = await seedItem(id: 'a-9', kind: Kind.action, status: Status.active);
+    await tx.complete(item.id);
+    await tx.archive(item.id);
+    final archived = await db.taskItemById(item.id);
+    await tx.trash(item.id);
+
+    final restored = await tx.restoreFromTrash(item.id);
+
+    expect(restored.status, Status.archived);
+    expect(restored.archivedAt, archived!.archivedAt, reason: '删除不动 archivedAt，恢复回原月度时间线');
+    expect(restored.trashedAt, isNull);
+  });
+
+  test('restoreFromTrash: 恢复项目，同批（同 trashedAt）子行动一起恢复仍挂载；先单独删除的不跟随（AC-BOX-8/9）', () async {
+    await seedItem(id: 'proj-r', kind: Kind.project, status: Status.active);
+    final alone = await seedItem(id: 'rc-0', kind: Kind.action, status: Status.active, parentID: 'proj-r');
+    await tx.trash(alone.id); // 先被单独删除，trashedAt = now
+    final batchAt = now + 1000;
+    final batch = TransitionService(db, nowMillis: () => batchAt);
+    await seedItem(id: 'rc-1', kind: Kind.action, status: Status.active, parentID: 'proj-r');
+    await seedItem(id: 'rc-2', kind: Kind.action, status: Status.completed, parentID: 'proj-r');
+    await batch.trash('proj-r'); // 项目与 rc-1/rc-2 同批，trashedAt = batchAt
+
+    final restored = await batch.restoreFromTrash('proj-r');
+
+    expect(restored.status, Status.active);
+    final byId = {
+      for (final r in await (db.select(db.taskItems)
+            ..where((t) => t.id.isIn(['rc-0', 'rc-1', 'rc-2'])))
+          .get())
+        r.id: r,
+    };
+    expect(byId['rc-1']!.status, Status.active, reason: '同批子行动一起恢复');
+    expect(byId['rc-1']!.parentID, 'proj-r', reason: '仍挂在项目下（AC-BOX-8）');
+    expect(byId['rc-1']!.trashedAt, isNull);
+    expect(byId['rc-1']!.statusBeforeTrash, isNull);
+    expect(byId['rc-2']!.status, Status.completed, reason: '恢复写回各自的删除前状态');
+    expect(byId['rc-2']!.parentID, 'proj-r');
+    expect(byId['rc-0']!.status, Status.trashed, reason: '先单独删除的子行动不跟随，留在回收站（AC-BOX-9）');
+    expect(byId['rc-0']!.trashedAt, now, reason: '单独删除的 trashedAt 不变');
+  });
+
+  test('restoreFromTrash: statusBeforeTrash 为空的旧行兜底回 active', () async {
+    final item = await seedItem(id: 'legacy-1', kind: Kind.someday, status: Status.active);
+    await tx.trash(item.id);
+    await (db.update(db.taskItems)..where((t) => t.id.equals(item.id))).write(
+      TaskItemsCompanion(statusBeforeTrash: const drift.Value(null)),
+    );
+
+    final restored = await tx.restoreFromTrash(item.id);
+
+    expect(restored.status, Status.active, reason: 'glossary：trashed 回 active');
+    expect(restored.kind, Kind.someday);
+  });
+
+  test('restoreFromTrash rejects non-trashed', () async {
+    final item = await seedItem(id: 'x-9', kind: Kind.someday, status: Status.active);
+    await expectLater(
+      tx.restoreFromTrash(item.id),
+      throwsA(isA<StateError>()),
+    );
+    expect((await db.taskItemById(item.id))!.status, Status.active);
+  });
+
   test('moveToProject: 只改 parentID，可脱离；项目自身与归档项目被拒', () async {
     await seedItem(id: 'proj-1', kind: Kind.project, status: Status.active);
     await seedItem(id: 'proj-2', kind: Kind.project, status: Status.archived);

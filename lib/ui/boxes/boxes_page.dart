@@ -400,7 +400,8 @@ class _BoxesPageState extends State<BoxesPage> {
                           cycleDays: _trashCycleDays,
                           compact: true,
                           onOpen: () => widget.onOpenDetail(item.id),
-                          onRestore: () => _ts.toInbox(item.id),
+                          // UX-BOX-7：恢复回原处（不是回炉到收件箱）。
+                          onRestore: () => _ts.restoreFromTrash(item.id),
                         );
                       },
                     ),

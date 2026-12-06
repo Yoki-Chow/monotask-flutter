@@ -445,8 +445,9 @@ class _DetailPaneState extends State<DetailPane> {
       case Status.trashed:
         return [
           ShadButton.secondary(
-            onPressed: () => _run(() => _ts.toInbox(item.id)),
-            child: const Text('恢复到收件箱'),
+            // UX-BOX-7：回收站条目恢复回原处（statusBeforeTrash 写回）。
+            onPressed: () => _run(() => _ts.restoreFromTrash(item.id)),
+            child: const Text('恢复'),
           ),
         ];
     }

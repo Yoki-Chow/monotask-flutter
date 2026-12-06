@@ -199,10 +199,15 @@ void main() {
 
     await tester.tap(find.text('恢复'));
     await settle(tester);
-    expect(inList('trashList'), findsNothing, reason: '恢复回收件箱');
+    expect(inList('trashList'), findsNothing, reason: '恢复后离开回收站');
+    // UX-BOX-7：恢复回原处——someday 回「未来可能会」，不是回炉到收件箱。
+    await tester.tap(find.byKey(const Key('boxSomeday')));
+    await settle(tester);
+    expect(inList('somedayList'), findsOneWidget);
     final restored = await db.taskItemById(item.id);
-    expect(restored!.kind, Kind.inbox, reason: '恢复回收件箱（回炉）');
-    expect(restored.status, Status.inbox);
+    expect(restored!.kind, Kind.someday);
+    expect(restored.status, Status.active);
+    expect(restored.trashedAt, isNull);
     await closeDb(tester);
   });
 
