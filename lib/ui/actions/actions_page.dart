@@ -25,6 +25,18 @@ enum _View { list, schedule }
 
 enum _Scope { actions, waiting }
 
+/// 撤销窗口内的一条完成（actions.md complete-hold）：只改界面不写库，
+/// 3 秒计时到提交点才落库。撤销 = 取消计时并丢弃，条目回未完成，仍无写入。
+class _PendingCompletion {
+  final TaskItem item;
+
+  /// 所属批量操作序号；单条完成为 null。
+  final int? batchSeq;
+  Timer? timer;
+
+  _PendingCompletion({required this.item, this.batchSeq});
+}
+
 /// 行动页（01-行动 13 个状态页 / actions.md）。
 /// 顶栏：标题 + 页内搜索（含归档、不含垃圾箱）+ 列表/日程分段 + 新建行动；
 /// 状态 tab：行动 / 等待中；筛选行：全部 / 标签下拉 / 保存为清单视图 / 多选 / 收起。
@@ -86,6 +98,18 @@ class _ActionsPageState extends State<ActionsPage> {
 
   bool _multiSelect = false;
   final Set<String> _selected = {};
+
+  /// 撤销窗口中的完成，按条目 id（每行各自计时，UI-ACT-13 横幅判定与
+  /// 行动计数都不等它）。离开行动列表（dispose / 切范围）即到提交点。
+  final Map<String, _PendingCompletion> _pending = {};
+
+  /// 上一次批量操作（整批撤销条，UI-ACT-7 / UX-ACT-11）：只在多选状态内存在，
+  /// 退出多选 / 新批量操作提交后消失。只有「标记完成」可撤销。
+  ({List<String> ids, int seq})? _lastBatch;
+  int _batchSeq = 0;
+
+  /// 非错误类结果通知（整批撤销的跳过点名），复用 AppToast 样式。
+  ({String title, String description})? _notice;
 
   ({String title, String description})? _toast;
   VoidCallback? _pendingRetry;
@@ -156,6 +180,9 @@ class _ActionsPageState extends State<ActionsPage> {
       sub.cancel();
     }
     _tagMenu.dispose();
+    // 提交点之三「离开行动列表」：把撤销窗口里未提交的完成落库（actions.md）。
+    // dispose 后不能再 setState，写库失败也无法弹 toast，fire-and-forget。
+    _flushPendingToCommitPoint();
     super.dispose();
   }
 
@@ -250,6 +277,8 @@ class _ActionsPageState extends State<ActionsPage> {
 
   void _switchScope(_Scope scope) {
     if (scope == _scope) return;
+    // 切出行动列表同样到提交点（actions.md：撤销窗口结束 / 离开行动列表先到者）。
+    _flushPendingToCommitPoint();
     setState(() {
       _scope = scope;
       _selected.clear();
@@ -303,6 +332,8 @@ class _ActionsPageState extends State<ActionsPage> {
     setState(() {
       _multiSelect = false;
       _selected.clear();
+      // UX-ACT-11：退出多选后不可撤销，整批撤销入口随之消失。
+      _lastBatch = null;
     });
   }
 
@@ -331,8 +362,11 @@ class _ActionsPageState extends State<ActionsPage> {
   }
 
   /// 批量操作：逐条执行，失败弹 toast（可重试同一批）；结束后退出多选。
+  /// 新批量操作提交后，上一次的整批撤销入口消失（features actions.md 批量补偿）。
+  /// 只有「标记完成」可撤销，其余操作到此即定局。
   Future<void> _batch(Future<void> Function(String id) op) async {
     final ids = List<String>.of(_selected);
+    setState(() => _lastBatch = null);
     try {
       for (final id in ids) {
         await op(id);
@@ -341,6 +375,130 @@ class _ActionsPageState extends State<ActionsPage> {
       _showSaveError(() => _batch(op));
     }
     if (mounted) _exitMultiSelect();
+  }
+
+  /// 批量标记完成（AC-ACT-9）：每行进乐观完成态、各自计时 3 秒，提交点在
+  /// 各行窗口结束；多选保持，出现整批撤销条「上一次：已完成 N 项 · 撤销」。
+  void _batchComplete() {
+    final ids = <String>[];
+    final seq = ++_batchSeq;
+    for (final id in _selected) {
+      final item = _itemById(id);
+      if (item == null) continue;
+      _holdCompletion(id, item, batchSeq: seq);
+      ids.add(id);
+    }
+    setState(() => _lastBatch = (ids: ids, seq: seq));
+  }
+
+  /// 整批撤销（features actions.md 批量补偿）：未到提交点的行直接丢弃；
+  /// 已提交的非循环行逐条反向迁移；已提交的循环行按序列规则补偿，
+  /// 不可补偿的跳过并在结果里点名。撤销后入口消失。
+  Future<void> _undoLastBatch() async {
+    final batch = _lastBatch;
+    if (batch == null) return;
+    final skipped = <String>[];
+    for (final id in batch.ids) {
+      final pending = _pending[id];
+      if (pending != null) {
+        pending.timer?.cancel();
+        setState(() => _pending.remove(id));
+        continue;
+      }
+      try {
+        final item = await widget.db.taskItemById(id);
+        if (item == null) throw StateError('vanished');
+        if (item.recurrenceDays != null) {
+          await _ts.undoRecurringComplete(id);
+        } else {
+          await _ts.undoComplete(id);
+        }
+      } catch (_) {
+        skipped.add(id);
+      }
+    }
+    if (!mounted) return;
+    setState(() => _lastBatch = null);
+    if (skipped.isNotEmpty) {
+      final titles = <String>[];
+      for (final id in skipped) {
+        final item = await widget.db.taskItemById(id);
+        titles.add(item == null ? '未知条目' : item.title);
+      }
+      if (!mounted) return;
+      setState(() {
+        _notice = (
+          title: '已撤销 ${batch.ids.length - skipped.length} 项，'
+              '${skipped.length} 项未能撤销',
+          description: '不可补偿：${titles.join('、')}',
+        );
+      });
+    }
+  }
+
+  TaskItem? _itemById(String id) {
+    for (final item in _items ?? const <TaskItem>[]) {
+      if (item.id == id) return item;
+    }
+    for (final item in _waiting) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  // ---- 写操作 ----
+
+  /// 进入撤销窗口：只改界面不写库（AC-ACT-6 乐观完成态）。
+  void _holdCompletion(String id, TaskItem item, {int? batchSeq}) {
+    _pending[id]?.timer?.cancel();
+    final entry = _PendingCompletion(item: item, batchSeq: batchSeq);
+    entry.timer = Timer(const Duration(seconds: 3), () => _commitHold(id));
+    _pending[id] = entry;
+    setState(() {});
+  }
+
+  /// 提交点（窗口结束）：按归档方式落库；失败弹 toast 可重试，行保持乐观完成态
+  ///（UI-ACT-14）。提交点失败的行不退出撤销状态，重试成功才移除。
+  Future<void> _commitHold(String id) async {
+    if (_pending[id] == null) return;
+    try {
+      await _completeWithArchivePolicy(id);
+      if (mounted) setState(() => _pending.remove(id));
+    } catch (_) {
+      _showSaveError(() => _commitHold(id));
+    }
+  }
+
+  /// 离开行动列表（dispose / 切范围）即到提交点：撤销窗口内未提交的完成全部落库。
+  void _flushPendingToCommitPoint() {
+    for (final id in _pending.keys.toList()) {
+      _pending.remove(id)?.timer?.cancel();
+      _completeWithArchivePolicy(id).catchError((Object _) {});
+    }
+  }
+
+  /// 完成一条行动（UX-ACT-3 / UX-ACT-4）：撤销窗口内再执行同一完成操作即撤销
+  /// （丢弃，不写库）；窗口结束由计时器到提交点落库。
+  void _complete(String id) {
+    final pending = _pending[id];
+    if (pending != null) {
+      pending.timer?.cancel();
+      setState(() => _pending.remove(id));
+      return;
+    }
+    final item = _itemById(id);
+    if (item == null) return;
+    _holdCompletion(id, item);
+  }
+
+  /// 完成后按归档方式处理：自动归档（默认）completed 直达 archived；
+  /// 循环旧实例完成即 archived 不受设置影响（actions.md 唯一例外）。
+  Future<void> _completeWithArchivePolicy(String id) async {
+    final done = await _ts.complete(id);
+    final mode = await widget.db.metaGet('archiveMode');
+    if (done.status == Status.completed && mode != 'manual') {
+      await _ts.archive(id);
+    }
   }
 
   static const _detachOption = 'detach';
@@ -410,24 +568,6 @@ class _ActionsPageState extends State<ActionsPage> {
 
   // ---- 写操作 ----
 
-  /// 完成后按归档方式处理：自动归档（默认）completed 直达 archived；
-  /// 循环旧实例完成即 archived 不受设置影响（actions.md 唯一例外）。
-  Future<void> _completeWithArchivePolicy(String id) async {
-    final done = await _ts.complete(id);
-    final mode = await widget.db.metaGet('archiveMode');
-    if (done.status == Status.completed && mode != 'manual') {
-      await _ts.archive(id);
-    }
-  }
-
-  Future<void> _complete(String id) async {
-    try {
-      await _completeWithArchivePolicy(id);
-    } catch (_) {
-      _showSaveError(() => _complete(id));
-    }
-  }
-
   /// 写失败 toast（01-行动-保存失败）：「重试」重跑同一笔写操作。
   void _showSaveError(VoidCallback retry) {
     if (!mounted) return;
@@ -495,17 +635,34 @@ class _ActionsPageState extends State<ActionsPage> {
                   child: Stack(
                     children: [
                       _body(),
-                      if (_toast != null)
+                      if (_toast != null || _notice != null)
                         Positioned(
                           right: 0,
                           bottom: AppTokens.space6,
-                          child: AppToast(
-                            key: const Key('toast-save'),
-                            title: _toast!.title,
-                            description: _toast!.description,
-                            keyName: 'save',
-                            onRetry: _retrySave,
-                            onClose: () => setState(() => _toast = null),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              if (_toast != null)
+                                AppToast(
+                                  key: const Key('toast-save'),
+                                  title: _toast!.title,
+                                  description: _toast!.description,
+                                  keyName: 'save',
+                                  onRetry: _retrySave,
+                                  onClose: () => setState(() => _toast = null),
+                                ),
+                              if (_notice != null) ...[
+                                const SizedBox(height: AppTokens.space2),
+                                AppToast(
+                                  key: const Key('toast-undo'),
+                                  title: _notice!.title,
+                                  description: _notice!.description,
+                                  keyName: 'undo',
+                                  danger: false,
+                                  onClose: () => setState(() => _notice = null),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                     ],
@@ -766,6 +923,7 @@ class _ActionsPageState extends State<ActionsPage> {
       VoidCallback onTap, {
       bool accent = false,
       bool danger = false,
+      bool gated = true,
     }) {
       final fg = danger
           ? colors.destructiveForeground
@@ -794,7 +952,9 @@ class _ActionsPageState extends State<ActionsPage> {
                   ),
                 ),
         ),
-        onPressed: _selected.isEmpty ? null : onTap,
+        // 五个批量操作未选中时全部禁用（UI-ACT-7）；整批撤销条指向上一次
+        // 操作，不随当前选择禁用。
+        onPressed: gated && _selected.isEmpty ? null : onTap,
         child: Text(label, style: theme.textTheme.custom['caption']),
       );
     }
@@ -821,12 +981,7 @@ class _ActionsPageState extends State<ActionsPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: [
-          item(
-            '标记完成',
-            'complete',
-            () => _batch(_completeWithArchivePolicy),
-            accent: true,
-          ),
+          item('标记完成', 'complete', _batchComplete, accent: true),
           const SizedBox(height: AppTokens.space2),
           item('移动到项目', 'move', _batchMove),
           const SizedBox(height: AppTokens.space2),
@@ -835,6 +990,18 @@ class _ActionsPageState extends State<ActionsPage> {
           item('批量加标签', 'tags', _batchTags),
           const SizedBox(height: AppTokens.space2),
           item('删除所选', 'delete', _batchDelete, danger: true),
+          // 整批撤销条固定面板底部（UI-ACT-7）：可用 accent 字，只在多选状态内
+          // 存在，新批量操作提交后消失。
+          if (_lastBatch != null) ...[
+            const SizedBox(height: AppTokens.space2),
+            item(
+              '上一次：已完成 ${_lastBatch!.ids.length} 项 · 撤销',
+              'undo',
+              () => _undoLastBatch(),
+              accent: true,
+              gated: false,
+            ),
+          ],
         ],
       ),
     );
@@ -951,6 +1118,15 @@ class _ActionsPageState extends State<ActionsPage> {
       }
     }
 
+    // 撤销窗口内的乐观完成行仍渲染在原分组（completed 样式）；横幅判定与
+    // 「全部完成」按乐观终态成立，不等提交点（AC-ACT-6 / UI-ACT-13）；
+    // 行动计数跟随数据库，提交点前不变。
+    bool pending(TaskItem i) => _pending.containsKey(i.id);
+    final activeToday = todayItems.where((i) => !pending(i)).toList();
+    final optimisticToday = todayItems.where(pending).toList();
+    final activeTomorrow = tomorrowItems.where((i) => !pending(i)).toList();
+    final activeLater = laterItems.where((i) => !pending(i)).toList();
+
     final filtered = _tagFilterID != null;
     if (items.isEmpty && waiting.isEmpty) {
       if (_settledToday.isEmpty) {
@@ -979,13 +1155,17 @@ class _ActionsPageState extends State<ActionsPage> {
 
     // 今日清空横幅（01-行动-今日清空 / 全部完成）：今天的行动全结清才出。
     String? banner;
-    if (todayItems.isEmpty && _settledToday.isNotEmpty) {
-      if (items.isEmpty && waiting.isEmpty) {
+    final settledOrOptimisticToday =
+        _settledToday.isNotEmpty || optimisticToday.isNotEmpty;
+    if (activeToday.isEmpty && settledOrOptimisticToday) {
+      final allClear =
+          activeTomorrow.isEmpty && activeLater.isEmpty && waiting.isEmpty;
+      if (allClear) {
         banner = '全部完成，干得漂亮';
-      } else if (tomorrowItems.isNotEmpty) {
-        banner = '今天全部完成 · 明天还有 ${tomorrowItems.length} 条行动';
+      } else if (activeTomorrow.isNotEmpty) {
+        banner = '今天全部完成 · 明天还有 ${activeTomorrow.length} 条行动';
       } else {
-        banner = '今天全部完成 · 以后还有 ${laterItems.length} 条行动';
+        banner = '今天全部完成 · 以后还有 ${activeLater.length} 条行动';
       }
     }
 
@@ -998,10 +1178,13 @@ class _ActionsPageState extends State<ActionsPage> {
             title: '今天 · ${_dateLabel(today, weekday: true)}',
           ),
         );
-        for (final item in todayItems) {
+        for (final item in activeToday) {
           children.add(_row(item));
         }
-        if (todayItems.isEmpty) {
+        for (final item in optimisticToday) {
+          children.add(_row(item, completed: true));
+        }
+        if (activeToday.isEmpty && optimisticToday.isEmpty) {
           for (final item in _settledToday) {
             children.add(_row(item, completed: true));
           }
@@ -1044,6 +1227,7 @@ class _ActionsPageState extends State<ActionsPage> {
 
   Widget _row(TaskItem item, {bool dimmed = false, bool completed = false}) {
     final id = item.id;
+    final optimistic = _pending.containsKey(id);
     return ActionRow(
       item: item,
       tags: _tagsByItem[id] ?? const [],
@@ -1051,14 +1235,17 @@ class _ActionsPageState extends State<ActionsPage> {
           ? null
           : _projectTitles[item.parentID!],
       dimmed: dimmed,
-      completed: completed,
+      completed: completed || optimistic,
       selected: _multiSelect && _selected.contains(id),
       selectionMode: _multiSelect,
       checked: _selected.contains(id),
+      // UI-ACT-6：撤销窗口内完成圈可访问名称「撤销完成」。
+      leadingLabel: optimistic ? '撤销完成' : '完成',
       onTap: _multiSelect
           ? () => _toggleSelect(id)
           : () => widget.onOpenDetail(id),
-      onComplete: _multiSelect || completed || item.kind == Kind.waiting
+      onComplete:
+          _multiSelect || (completed && !optimistic) || item.kind == Kind.waiting
           ? null
           : () => _complete(id),
       onChecked: (_) => _toggleSelect(id),

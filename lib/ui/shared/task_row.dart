@@ -21,6 +21,9 @@ class TaskRow extends StatefulWidget {
   final ValueChanged<bool>? onChecked;
   final String? keyName;
 
+  /// 行首完成圈的可访问名称（UI-ACT-6：撤销窗口内为「撤销完成」，默认「完成」）。
+  final String leadingLabel;
+
   /// 搜索结果行无直接操作（search.md 判据 4）：隐藏行首完成圈。
   final bool showLeading;
 
@@ -41,6 +44,7 @@ class TaskRow extends StatefulWidget {
     this.onComplete,
     this.onChecked,
     this.keyName,
+    this.leadingLabel = '完成',
     this.showLeading = true,
     this.dimmed = false,
   });
@@ -98,6 +102,7 @@ class _TaskRowState extends State<TaskRow> {
                         checked: widget.selectionMode
                             ? widget.checked
                             : widget.completed,
+                        label: widget.leadingLabel,
                         onTap: widget.selectionMode
                             ? () => widget.onChecked?.call(!widget.checked)
                             : widget.onComplete,
@@ -159,11 +164,13 @@ class _TaskRowState extends State<TaskRow> {
 class _Leading extends StatefulWidget {
   final bool selectionMode;
   final bool checked;
+  final String label;
   final VoidCallback? onTap;
 
   const _Leading({
     required this.selectionMode,
     required this.checked,
+    required this.label,
     required this.onTap,
   });
 
@@ -186,7 +193,7 @@ class _LeadingState extends State<_Leading> {
       cursor: SystemMouseCursors.click,
       child: Semantics(
         toggled: widget.checked,
-        label: '完成',
+        label: widget.label,
         child: GestureDetector(
         // 完成圈的稳定 key（多选方框不挂，避免与行点击混淆）。
         key: widget.selectionMode ? null : const Key('completeDot'),

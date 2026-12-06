@@ -141,7 +141,11 @@ void main() {
 
     await tester.tap(find.byKey(const Key('completeDot')).first);
     await settle(tester);
-    expect(find.text('买猫粮'), findsNothing, reason: '完成即出行动列表');
+    expect(find.text('买猫粮'), findsOneWidget, reason: '完成先进乐观完成态（撤销窗口 3 秒）');
+    // 提交点在撤销窗口结束（actions.md complete-hold）。
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect(find.text('买猫粮'), findsNothing, reason: '窗口结束提交后出行动列表');
 
     await go(tester, '沉淀');
     await tester.tap(find.byKey(const Key('boxArchive')));

@@ -26,6 +26,9 @@ class ActionRow extends StatelessWidget {
   final VoidCallback? onComplete;
   final ValueChanged<bool>? onChecked;
 
+  /// 完成圈可访问名称（UI-ACT-6：撤销窗口内「撤销完成」）。
+  final String leadingLabel;
+
   const ActionRow({
     super.key,
     required this.item,
@@ -40,6 +43,7 @@ class ActionRow extends StatelessWidget {
     this.onTap,
     this.onComplete,
     this.onChecked,
+    this.leadingLabel = '完成',
   });
 
   @override
@@ -96,6 +100,7 @@ class ActionRow extends StatelessWidget {
       checked: checked,
       dimmed: dimmed,
       showLeading: showLeading,
+      leadingLabel: leadingLabel,
       onTap: onTap,
       onComplete: onComplete,
       onChecked: onChecked,

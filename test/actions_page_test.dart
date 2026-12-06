@@ -243,9 +243,26 @@ void main() {
       findsNothing,
       reason: '今天还有未完成，不出横幅',
     );
-    expect(find.text('今天甲'), findsNothing, reason: '完成即出列（自动归档）');
+    expect(find.text('今天甲'), findsOneWidget, reason: '完成先进乐观完成态，行留在今天组（撤销窗口 3 秒）');
+    expect(
+      find.descendant(
+        of: find.byKey(Key('task-row-${a.id}')),
+        matching: find.byIcon(LucideIcons.check),
+      ),
+      findsOneWidget,
+      reason: '乐观完成态行首是实底勾',
+    );
 
     await tester.tap(dotOf(b.id));
+    await settle(tester);
+    expect(find.byKey(const Key('banner-today')), findsOneWidget,
+        reason: 'UI-ACT-13 横幅判定乐观，最后一个今天条目进完成态即成立');
+    expect(find.text('今天全部完成 · 明天还有 1 条行动'), findsOneWidget);
+    expect(find.text('今天甲'), findsOneWidget, reason: '乐观完成行以完成样式留在「今天」组');
+    expect(find.text('今天乙'), findsOneWidget);
+
+    // 提交点在撤销窗口结束：a、b 落库归档，今天组剩已结完成行。
+    await tester.pump(const Duration(seconds: 3));
     await settle(tester);
     expect(find.byKey(const Key('banner-today')), findsOneWidget);
     expect(find.text('今天全部完成 · 明天还有 1 条行动'), findsOneWidget);
@@ -269,12 +286,16 @@ void main() {
           )
           .onTap,
       isNull,
-      reason: '完成行不再响应点击完成',
+      reason: '提交后完成行不再响应点击（窗口内点它是撤销完成）',
     );
+    expect((await db.taskItemById(a.id))!.status, Status.archived,
+        reason: 'AC-ACT-6 窗口结束提交，自动归档');
+    expect((await db.taskItemById(b.id))!.status, Status.archived);
 
     await tester.tap(dotOf(c.id));
     await settle(tester);
-    expect(find.text('全部完成，干得漂亮'), findsOneWidget);
+    expect(find.text('全部完成，干得漂亮'), findsOneWidget,
+        reason: '乐观判定：最后一条进完成态即显示庆祝文案，不等提交点');
     expect(
       find.byKey(const Key('state-empty')),
       findsNothing,
@@ -388,22 +409,64 @@ void main() {
     expect(find.text('已选择 2 项'), findsOneWidget);
     expect(find.byKey(const Key('detail-panel')), findsNothing);
 
+    // 批量标记完成：每行进乐观完成态保持 3 秒，多选保持并出现整批撤销条
+    //（AC-ACT-9 / UI-ACT-7），未到提交点不写库。
+    // 可视差异断言不放这里：两行无日程，多选里行样式无独立乐观态可辨；
+    // 乐观完成态的样式取证在「今日清空」与 drive 面（有日程行标题 textFaint）。
     await tester.tap(find.byKey(const Key('batch-complete')));
     await settle(tester);
-    expect((await db.taskItemById(a.id))!.status, Status.archived);
-    expect((await db.taskItemById(b.id))!.status, Status.archived);
-    expect((await db.taskItemById(c.id))!.status, Status.active);
     expect(
       find.byKey(const Key('selection-bar')),
-      findsNothing,
-      reason: '批量操作后退出多选',
+      findsOneWidget,
+      reason: 'AC-ACT-9 批量完成后多选状态保持',
     );
-    expect(find.text('批量丙'), findsOneWidget);
+    expect(find.text('上一次：已完成 2 项 · 撤销'), findsOneWidget,
+        reason: 'UI-ACT-7 整批撤销条出现在面板底部');
+    expect(
+      (await db.taskItemById(a.id))!.status,
+      Status.active,
+      reason: '撤销窗口内不写库',
+    );
+    expect((await db.taskItemById(b.id))!.status, Status.active);
 
-    // Ctrl+A 进入多选并全选，Esc 退出
+    // 3 秒内整批撤销：两行回未完成，无写入，入口消失。
+    await tester.tap(find.byKey(const Key('batch-undo')));
+    await settle(tester);
+    expect(find.text('上一次：已完成 2 项 · 撤销'), findsNothing);
+    expect((await db.taskItemById(a.id))!.status, Status.active,
+        reason: 'AC-ACT-9 整批撤销后两行全部回未完成，归档无新增');
+    expect((await db.taskItemById(b.id))!.status, Status.active);
+
+    // 不撤销再走一遍：窗口结束到提交点，落库归档；多选与撤销条保持，
+    // 提交后的整批撤销走补偿迁移（archived → active）。
+    await tester.tap(find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    await tester.pump(const Duration(seconds: 3));
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.status, Status.archived,
+        reason: '窗口结束提交（自动归档）');
+    expect((await db.taskItemById(b.id))!.status, Status.archived);
+    expect(find.text('批量甲'), findsNothing, reason: '无日程条目提交后离场');
+    expect(
+      find.byKey(const Key('selection-bar')),
+      findsOneWidget,
+      reason: '多选状态保持',
+    );
+    expect(find.text('上一次：已完成 2 项 · 撤销'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('batch-undo')));
+    await settle(tester);
+    await settle(tester);
+    expect((await db.taskItemById(a.id))!.status, Status.active,
+        reason: '提交后的整批撤销按反向迁移回未完成');
+    expect((await db.taskItemById(b.id))!.status, Status.active);
+    await settle(tester);
+    expect(find.text('批量甲'), findsOneWidget, reason: '补偿后回到列表');
+    expect(find.text('上一次：已完成 2 项 · 撤销'), findsNothing);
+
+    // Ctrl+A 进入多选并全选，Esc 退出；退出多选后上一次批量操作不可再撤销。
     await ctrlA(tester);
     expect(find.byKey(const Key('selection-bar')), findsOneWidget);
-    expect(find.text('已选择 1 项'), findsOneWidget, reason: '进入多选即全选当前列表');
+    expect(find.text('已选择 3 项'), findsOneWidget, reason: '进入多选即全选当前列表');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
     expect(find.byKey(const Key('selection-bar')), findsNothing);
@@ -412,6 +475,11 @@ void main() {
       findsOneWidget,
       reason: 'Esc 被多选接管，不退路由',
     );
+    await ctrlA(tester);
+    expect(find.text('上一次：已完成 2 项 · 撤销'), findsNothing,
+        reason: 'UX-ACT-11 退出多选后不可撤销，重进多选撤销条不再出现');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
     await closeDb(tester);
   });
   testWidgets('批量：移动到项目 / 批量改日程 / 批量加标签 / 删除所选', (tester) async {

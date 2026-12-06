@@ -219,6 +219,8 @@ class TransitionService {
             ),
             estimatedMinutes: Value(item.estimatedMinutes),
             recurrenceDays: Value(item.recurrenceDays),
+            // 前驱指针（schema.md / AC-ACT-4）：后继指回旧实例，序列补偿靠它判定。
+            spawnedFromID: Value(id),
             hlc: db.hlcClock.tick().value,
             updatedAt: _nowMillis(),
           ),
@@ -296,6 +298,74 @@ class TransitionService {
         id,
         status: Value(Status.active),
         archivedAt: const Value(null),
+      );
+      return _reload(id);
+    });
+  }
+
+  /// 完成撤销补偿（actions.md complete-hold，显示已完成开启档同款反向迁移）：
+  /// 自动归档下 archived → active（同恢复迁移，清归档时间），手动归档下
+  /// completed → active；kind / parentID / scheduledAt / 标签不动。
+  /// 循环实例走 [undoRecurringComplete] 的序列规则，不进这里。
+  Future<TaskItem> undoComplete(String id) async {
+    await db.ensureReady();
+    return db.transaction(() async {
+      final item = await _reload(id);
+      switch (item.status) {
+        case Status.archived:
+          await _patch(
+            id,
+            status: Value(Status.active),
+            archivedAt: const Value(null),
+          );
+        case Status.completed:
+          await _patch(id, status: Value(Status.active));
+        default:
+          throw StateError(
+            'undoComplete only from completed/archived, got ${item.status}',
+          );
+      }
+      return _reload(id);
+    });
+  }
+
+  /// 循环实例的完成补偿（actions.md 序列规则）：只有序列末端可补偿——
+  /// 「序列末端」= spawnedFromID 指向它的后继实例仍为 active。补偿 = 本实例
+  /// 回 active（清归档时间），后继软删进回收站（系统回滚，不经用户确认，
+  /// statusBeforeTrash = active，回收站内可恢复）。没有恰好一个 active 后继
+  /// （历史物化的后继没有前驱指针 / 后继已结清 / 同批 zombie）视为不可补偿，
+  /// 抛 StateError 由调用方跳过并点名。
+  Future<TaskItem> undoRecurringComplete(String id) async {
+    await db.ensureReady();
+    return db.transaction(() async {
+      final item = await _reload(id);
+      if (item.recurrenceDays == null) {
+        throw StateError('undoRecurringComplete only for recurring instances');
+      }
+      final successors =
+          await (db.select(db.taskItems)
+                ..where(
+                  (t) =>
+                      t.spawnedFromID.equals(id) &
+                      t.status.equalsValue(Status.active),
+                ))
+              .get();
+      if (successors.length != 1) {
+        throw StateError(
+          'undoRecurringComplete: $id is not a sequence end '
+          '(${successors.length} active successors)',
+        );
+      }
+      await _patch(
+        id,
+        status: Value(Status.active),
+        archivedAt: const Value(null),
+      );
+      await _patch(
+        successors.single.id,
+        status: Value(Status.trashed),
+        trashedAt: Value(_nowMillis()),
+        statusBeforeTrash: Value(Status.active.name),
       );
       return _reload(id);
     });

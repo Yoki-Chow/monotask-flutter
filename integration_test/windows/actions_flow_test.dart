@@ -1,10 +1,14 @@
-// Windows 桌面端行动页取证（P7 行动页规格对齐工作包 + P6 删除确认工作包）。
-// 覆盖判据：UI-ACT-6（完成态样式）、UI-ACT-16（已等 N 天）、UI-ACT-17（详情面板项目行）、
-// UI-ACT-18（详情面板循环行）、UX-ACT-7（循环设置）、UX-ACT-9（进入多选即全选）、
-// UX-ACT-10（「删除所选」先出确认对话框），
-// UX-PRJ-5 与 AC-PRJ-3 经详情面板项目选择器改挂验证。
+// Windows 桌面端行动页取证（P7 行动页规格对齐 + P6 删除确认 + P9 撤销窗口工作包）。
+// 覆盖判据：UI-ACT-6（完成态样式与「撤销完成」语义）、UI-ACT-16（已等 N 天）、
+// UI-ACT-17（详情面板项目行）、UI-ACT-18（详情面板循环行）、UX-ACT-7（循环设置）、
+// UX-ACT-9（进入多选即全选）、UX-ACT-10（「删除所选」先出确认对话框），
+// UX-PRJ-5 与 AC-PRJ-3 经详情面板项目选择器改挂验证；
+// AC-ACT-6 的撤销段与提交段、UX-ACT-3/4（撤销窗口）、AC-ACT-9 的整批撤销段、
+// UX-ACT-11（退出多选 / 切模块 / 重启后不可撤销）、UI-ACT-7（整批撤销条）、
+// AC-ACT-4（spawnedFromID 前驱指针）与循环行整批撤销的序列规则补偿。
 // 其余行动页判据（日程视图、批量移动 / 日程 / 标签、搜索等）的配方见地图 features/actions.md，尚未落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module actions
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -302,13 +306,23 @@ void main() {
     expect(
       inList('actionList', '回复张老师关于家长会的事'),
       findsOneWidget,
-      reason: '今天有日程的条目完成后以完成行留在今天组',
+      reason: '完成先进乐观完成态，今天有日程的条目以完成行留在今天组（撤销窗口 3 秒）',
     );
     expect(find.descendant(of: row, matching: find.byIcon(LucideIcons.check)), findsOneWidget);
     expect(
       tester.widget<GestureDetector>(dot).onTap,
-      isNull,
-      reason: '完成行不再响应完成点击',
+      isNotNull,
+      reason: '撤销窗口内完成圈是「撤销完成」入口（UX-ACT-4）',
+    );
+    expect(
+      find.descendant(
+        of: row,
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.label == '撤销完成',
+        ),
+      ),
+      findsOneWidget,
+      reason: 'UI-ACT-6 撤销窗口内完成圈可访问名称「撤销完成」',
     );
     final circle = tester.widget<Container>(
       find.descendant(of: row, matching: find.byKey(const Key('completeDotCircle'))),
@@ -446,5 +460,385 @@ void main() {
     expect(d2!.status.name, 'trashed');
     expect(w!.status.name, 'active', reason: '等待条目不在所选列表，不受影响');
     await shot(tester, 'actions-07-batch-delete');
+  });
+
+  // ---- P9 撤销窗口与整批撤销（AC-ACT-6 撤销段、AC-ACT-9 整批撤销段、
+  // UX-ACT-3/4/10/11、UI-ACT-6「撤销完成」、UI-ACT-7 整批撤销条）----
+
+  /// 造一条无日程行动（用户路径：页头「新建行动」）。
+  Future<void> newItem(WidgetTester tester, String title) async {
+    await tapAndWait(tester, find.byKey(const Key('newAction')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('newAction-input')), title);
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('newAction-confirm')));
+    await settle(tester);
+    expect(inList('actionList', title), findsOneWidget, reason: '新行动落「以后」组');
+  }
+
+  /// 当前库里的活跃行动 id 集（多选里反选目标行用）。
+  Future<Set<String>> activeActionIds() async {
+    final db = await openDb();
+    final rows = await db.customSelect(
+      "SELECT id FROM task_items WHERE kind = 'action' AND status = 'active'",
+    ).get();
+    await db.close();
+    return rows.map((r) => r.data['id'] as String).toSet();
+  }
+
+  /// 有界轮询库侧状态（fire-and-forget 的提交点落库需要一点真实时间）。
+  Future<String> pollStatus(String id, String want) async {
+    var status = '';
+    for (var i = 0; i < 25; i++) {
+      final db = await openDb();
+      final row = await db.taskItemById(id);
+      await db.close();
+      status = row!.status.name;
+      if (status == want) break;
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+    return status;
+  }
+
+  /// 进多选并把目标之外的行全部点掉（进入即全选，点行切换选中）。
+  Future<void> selectOnly(WidgetTester tester, Set<String> targets) async {
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    final all = await activeActionIds();
+    for (final id in all.where((i) => !targets.contains(i))) {
+      await ensureRowVisible(tester, id);
+      await tapAndWait(tester, find.byKey(Key('task-row-$id')));
+    }
+    await settle(tester);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('selection-count'))).data,
+      '已选择 ${targets.length} 项',
+      reason: '目标行留在多选里',
+    );
+  }
+
+  testWidgets('AC-ACT-6 + UX-ACT-3 + UX-ACT-4：完成进乐观完成态计数不变，窗口内撤销丢弃不写库，窗口结束提交离场进归档', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    String tabCount() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('tab-actions')),
+            matching: find.textContaining(RegExp(r'^\d+$')),
+          ),
+        )
+        .data!;
+
+    // 前面的测试已把种子行动全部归档 / 进回收站，这里造一条无日程行动作对象。
+    await newItem(tester, '撤销窗口条目');
+    final id = await idOf('撤销窗口条目', Kind.action);
+    final row = find.byKey(Key('task-row-$id'));
+    final dot = find.descendant(
+      of: row,
+      matching: find.byKey(const Key('completeDot')),
+    );
+
+    await tapAndWait(tester, dot);
+    await settle(tester);
+    expect(tabCount(), '1', reason: 'AC-ACT-6 乐观完成态下行动计数不变（前面的测试已清空种子行动，新建后为 1；计数跟随数据库，不等提交点）');
+    expect(
+      find.descendant(of: row, matching: find.byIcon(LucideIcons.check)),
+      findsOneWidget,
+      reason: '乐观完成态行首实底勾',
+    );
+    final db1 = await openDb();
+    final during = await db1.taskItemById(id);
+    await db1.close();
+    expect(during!.status.name, 'active', reason: '撤销窗口内不写库');
+    expect(during.archivedAt, isNull);
+
+    // 窗口内再点完成圈 = 撤销（丢弃）：条目回未完成，仍无写入。
+    await tapAndWait(tester, dot);
+    await settle(tester);
+    expect(
+      find.descendant(of: row, matching: find.byIcon(LucideIcons.check)),
+      findsNothing,
+      reason: '撤销后行回未完成',
+    );
+    final db2 = await openDb();
+    final afterUndo = await db2.taskItemById(id);
+    await db2.close();
+    expect(afterUndo!.status.name, 'active', reason: '撤销即丢弃：不写库，条目回未完成');
+    expect(tabCount(), '1', reason: '撤销后计数仍不变');
+    await shot(tester, 'actions-08-undo-window-discarded');
+
+    // 不撤销：真实时钟过 3 秒窗口，提交点落库，条目离场进归档。
+    await tapAndWait(tester, dot);
+    await settle(tester);
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await waitUntilGone(tester, row, reason: '窗口结束提交后条目离场（无日程）');
+    expect(await pollStatus(id, 'archived'), 'archived', reason: '自动归档下提交直达 archived');
+    final db3 = await openDb();
+    final committed = await db3.taskItemById(id);
+    await db3.close();
+    expect(committed!.archivedAt, isNotNull, reason: '归档时间一并落列');
+
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await settle(tester);
+    expect(
+      find.byKey(Key('archive-restore-$id')),
+      findsOneWidget,
+      reason: 'AC-ACT-6 归档出现该条',
+    );
+    await shot(tester, 'actions-08-undo-committed-archive');
+  });
+
+  testWidgets('AC-ACT-9 + UX-ACT-10 + UX-ACT-11 + UI-ACT-7：多选批量标记完成出整批撤销条，窗口内整批撤销回未完成，提交后撤销走补偿，退出多选后不可撤销', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+    await newItem(tester, '整批撤销甲');
+    await newItem(tester, '整批撤销乙');
+    final idA = await idOf('整批撤销甲', Kind.action);
+    final idB = await idOf('整批撤销乙', Kind.action);
+    await selectOnly(tester, {idA, idB});
+
+    // 批量标记完成：多选保持，整批撤销条出现，未到提交点不写库。
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    expect(
+      find.byKey(const Key('selection-bar')),
+      findsOneWidget,
+      reason: 'AC-ACT-9 批量完成后多选状态保持',
+    );
+    expect(
+      inRoute('actions', find.text('上一次：已完成 2 项 · 撤销')),
+      findsOneWidget,
+      reason: 'UI-ACT-7 整批撤销条固定面板底部',
+    );
+    await shot(tester, 'actions-09-batch-undo-bar');
+    final db1 = await openDb();
+    final a1 = await db1.taskItemById(idA);
+    final b1 = await db1.taskItemById(idB);
+    await db1.close();
+    expect(a1!.status.name, 'active', reason: '两行乐观完成态保持 3 秒，窗口内不写库');
+    expect(b1!.status.name, 'active');
+
+    // 3 秒内整批撤销：两行全部回未完成，无写入，入口消失。
+    await tapAndWait(tester, find.byKey(const Key('batch-undo')));
+    await settle(tester);
+    expect(
+      inRoute('actions', find.text('上一次：已完成 2 项 · 撤销')),
+      findsNothing,
+      reason: '撤销后入口消失',
+    );
+    final db2 = await openDb();
+    final a2 = await db2.taskItemById(idA);
+    final b2 = await db2.taskItemById(idB);
+    await db2.close();
+    expect(a2!.status.name, 'active', reason: 'AC-ACT-9 整批撤销后两行全部回未完成');
+    expect(b2!.status.name, 'active');
+
+    // 不撤销再走一遍：真实时钟过 3 秒提交（archived、离场），多选与撤销条保持；
+    // 提交后的整批撤销逐条反向迁移（archived → active）。
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await settle(tester);
+    final db3 = await openDb();
+    final a3 = await db3.taskItemById(idA);
+    final b3 = await db3.taskItemById(idB);
+    await db3.close();
+    expect(a3!.status.name, 'archived', reason: '窗口结束提交（自动归档）');
+    expect(b3!.status.name, 'archived');
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget, reason: '多选状态保持');
+    expect(
+      inRoute('actions', find.text('上一次：已完成 2 项 · 撤销')),
+      findsOneWidget,
+      reason: '提交后撤销条仍在（补偿路径）',
+    );
+    await tapAndWait(tester, find.byKey(const Key('batch-undo')));
+    await waitFor(tester, inList('actionList', '整批撤销甲'), reason: '补偿后回到列表');
+    final db4 = await openDb();
+    final a4 = await db4.taskItemById(idA);
+    final b4 = await db4.taskItemById(idB);
+    await db4.close();
+    expect(a4!.status.name, 'active', reason: '已提交的非循环行逐条反向迁移');
+    expect(b4!.status.name, 'active');
+    expect(
+      inRoute('actions', find.text('上一次：已完成 2 项 · 撤销')),
+      findsNothing,
+    );
+
+    // 退出多选后不可撤销：重进多选不再出现撤销条（UX-ACT-11）。
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    expect(
+      inRoute('actions', find.textContaining('上一次')),
+      findsNothing,
+      reason: 'UX-ACT-11 退出多选后不可撤销',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await shot(tester, 'actions-10-batch-undo-after-exit');
+  });
+
+  testWidgets('AC-ACT-6 + UX-ACT-11：离开行动列表即到提交点，切模块后挂起完成已落库、多选随之退出', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+    await newItem(tester, '离场提交条目');
+    final id = await idOf('离场提交条目', Kind.action);
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(Key('task-row-$id')),
+        matching: find.byKey(const Key('completeDot')),
+      ),
+    );
+    await settle(tester);
+    // 不到 3 秒就切走：提交点 = 撤销窗口结束、离开行动列表、关闭应用三者先到。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-2')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsNothing);
+    expect(
+      await pollStatus(id, 'archived'),
+      'archived',
+      reason: 'AC-ACT-6 提交点随离开行动列表到达，挂起完成落库',
+    );
+
+    // 应用内切换模块退出多选，撤销入口随之消失（UX-ACT-11）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsNothing);
+    expect(inRoute('actions', find.textContaining('上一次')), findsNothing);
+    await shot(tester, 'actions-11-committed-on-leave');
+  });
+
+  testWidgets('AC-ACT-4 + AC-ACT-9：循环实例批量完成物化后继并写前驱指针，提交后整批撤销按序列规则补偿', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 自造循环实例（种子的「每周复盘」已被前面的删除测试清走）：
+    // 新建 → 详情「设为今天」→ 循环行「更改」设 7 天。
+    await newItem(tester, '循环撤销实例');
+    final reviewId = await idOf('循环撤销实例', Kind.action);
+    await ensureRowVisible(tester, reviewId);
+    await tapAndWait(tester, find.byKey(Key('task-row-$reviewId')));
+    await settle(tester);
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('设为今天'),
+      ),
+    );
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detailRecurrenceEdit')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('recurrence-input')), '7');
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('recurrence-confirm')));
+    await waitUntilGone(tester, find.byKey(const Key('recurrence-input')));
+    await tapAndWait(tester, find.byKey(const Key('detail-panel-close')));
+    await settle(tester);
+    final db0 = await openDb();
+    final review0 = await db0.taskItemById(reviewId);
+    await db0.close();
+    expect(review0!.recurrenceDays, 7, reason: '循环天数落库');
+    expect(review0.scheduledAt, isNotNull, reason: '循环锚定日程');
+
+    await newItem(tester, '整批循环同伴');
+    final mateId = await idOf('整批循环同伴', Kind.action);
+    await selectOnly(tester, {reviewId, mateId});
+
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await settle(tester);
+
+    // 旧实例 archived；后继物化且 spawnedFromID 指向旧实例（AC-ACT-4 前驱指针，
+    // P10 序列规则的衔接点）。
+    final db1 = await openDb();
+    final old1 = await db1.taskItemById(reviewId);
+    final succRows = await db1.customSelect(
+      "SELECT id, scheduledAt FROM task_items "
+      "WHERE spawnedFromID = ? AND status = 'active'",
+      variables: [Variable.withString(reviewId)],
+    ).get();
+    await db1.close();
+    expect(old1!.status.name, 'archived', reason: '循环旧实例完成即归档');
+    expect(succRows, hasLength(1), reason: '恰好物化一个后继实例');
+    final succId = succRows.single.data['id'] as String;
+    final succAt = succRows.single.data['scheduledAt'] as int;
+    final expectedAt =
+        DateTime.now().millisecondsSinceEpoch + 7 * 24 * 60 * 60 * 1000;
+    expect(
+      (succAt - expectedAt).abs(),
+      lessThan(6500),
+      reason: 'scheduledAt = 完成时刻 + N 天（含撤销窗口 3.4 秒余量）',
+    );
+
+    // 提交后整批撤销：循环行按序列规则补偿（本实例回 active、后继软删进回收站），
+    // 非循环同伴反向迁移。
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('batch-undo')));
+    await settle(tester);
+    final db2 = await openDb();
+    final old2 = await db2.taskItemById(reviewId);
+    final succ2 = await db2.taskItemById(succId);
+    final mate2 = await db2.taskItemById(mateId);
+    await db2.close();
+    expect(old2!.status.name, 'active', reason: '序列末端补偿：旧实例回 active');
+    expect(old2.archivedAt, isNull, reason: '清归档时间');
+    expect(succ2!.status.name, 'trashed', reason: '后继实例软删进回收站（系统回滚）');
+    expect(succ2.statusBeforeTrash, 'active', reason: '回收站内按现有规则可恢复');
+    expect(mate2!.status.name, 'active', reason: '非循环行逐条反向迁移');
+    await shot(tester, 'actions-12-recurring-batch-undo');
+  });
+
+  var restartUndoId = '';
+
+  testWidgets('UX-ACT-11：撤销状态放内存——重启前撤销条在，重启边界提交挂起完成', (tester) async {
+    await launchApp(tester);
+    await goActions(tester);
+    await newItem(tester, '重启撤销条');
+    restartUndoId = await idOf('重启撤销条', Kind.action);
+    await selectOnly(tester, {restartUndoId});
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    expect(
+      inRoute('actions', find.text('上一次：已完成 1 项 · 撤销')),
+      findsOneWidget,
+    );
+    await shot(tester, 'actions-13-undo-bar-before-restart');
+    // 测试在此结束：widget 树重置等效应用重启（重启边界 = 提交点）。
+  });
+
+  testWidgets('UX-ACT-11：重启后撤销条不在（内存态不持久），挂起完成已提交', (tester) async {
+    await launchApp(tester);
+    await goActions(tester);
+    expect(
+      await pollStatus(restartUndoId, 'archived'),
+      'archived',
+      reason: '重启边界（离开行动列表）把挂起完成提交',
+    );
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    expect(
+      inRoute('actions', find.textContaining('上一次')),
+      findsNothing,
+      reason: '重启后整批撤销条不在：撤销状态只在内存（工作包实验）',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await shot(tester, 'actions-14-undo-bar-after-restart');
   });
 }
