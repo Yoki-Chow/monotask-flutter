@@ -332,7 +332,7 @@ enum TopBarButtonStyle { primary, outline, soft }
 /// 顶栏 / 卡片按钮（02-收集 1100,104「快速入口」216x32 白底 #DCDCE2 描边、
 /// 1330,104「开始判断」118x32 主色、1320,255「展开面板」112x30 accent 软底；
 /// 03-判断 966,104「顺序 LIFO」激活态软底 / 1082,104「引导模式」未激活描边）：
-/// 高 32（可改），文字 14/500，图标 15；主色按钮禁用时退为描边样式
+/// 高 32（可改，描边样式含描边），文字 14/500，图标 15；主色按钮禁用时退为描边样式
 /// （02-收集-收件箱空「开始判断 0」白底描边、文字 foreground）。
 class TopBarButton extends StatelessWidget {
   final String label;
@@ -381,9 +381,14 @@ class TopBarButton extends StatelessWidget {
     final stroke = effective == TopBarButtonStyle.primary
         ? null
         : colors.custom['borderStrong']!;
+    // 描边（ShadBorder width 1）由 ShadDecorator 画在内容约束之外：Container 按
+    // BoxDecoration.padding 把 child 内缩，实际总高 = height + 上下描边。传给
+    // ShadButton 的高度扣掉上下各 1px 描边，[height] 语义保持「渲染总高」
+    //（UI-COL-1 顶栏控件统一 32，2026-12-06 裁定描边按钮 34 是缺陷）。
+    final innerHeight = stroke == null ? height : height - 2;
     return ShadButton(
       key: Key(keyName),
-      height: height,
+      height: innerHeight,
       padding: const EdgeInsets.symmetric(horizontal: AppTokens.space3),
       backgroundColor: bg,
       hoverBackgroundColor: hoverBg,

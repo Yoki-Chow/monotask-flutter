@@ -20,7 +20,7 @@ import 'harness.dart';
 void main() {
   windowsBinding();
 
-  // 面板可能停在收起态（收起状态持久化在库里），需要输入前先保证展开。
+  // 面板每次启动一律收起（UX-COL-4），需要输入前先保证展开。
   Future<void> ensurePanelOpen(WidgetTester tester) async {
     if (find.byKey(const Key('capturePanelCollapsed')).evaluate().isNotEmpty) {
       await tapAndWait(tester, find.byKey(const Key('expandCapture')));
@@ -33,12 +33,16 @@ void main() {
     matching: find.byType(InboxRow),
   );
 
-  testWidgets('启动 + UX-COL-1：全新库落在收集页，种子三条在收件箱，「开始判断 3」可用', (
+  testWidgets('启动 + UX-COL-1：全新库落在收集页，面板收起，种子三条在收件箱，「开始判断 3」可用', (
     tester,
   ) async {
     await launchApp(tester);
     expect(find.byKey(const Key('route-collect')), findsOneWidget);
-    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
+    expect(
+      find.byKey(const Key('capturePanelCollapsed')),
+      findsOneWidget,
+      reason: 'UX-COL-4 启动一律收起',
+    );
     for (final title in ['给妈妈挑生日礼物', '整理旧照片硬盘', '研究家庭保险方案']) {
       expect(inList('inboxList', title), findsOneWidget, reason: '种子条目：$title');
     }
@@ -53,7 +57,7 @@ void main() {
   });
 
   // 仓库主人 2026-12-06 裁定（docs/ux/collect.md UX-COL-4）：常规启动一律不自动展开录入，
-  // 新库和上次展开过都一样。源码两种情况都自动展开，这条测试按裁定断言，如实 FAIL。
+  // 新库和上次展开过都一样；2026-12-07 落地（启动一律收起、收起状态不再持久化）。
   testWidgets('UX-COL-4：常规启动不自动展开录入（新库与上次展开过都一律收起）', (tester) async {
     await launchApp(tester);
     expect(
@@ -124,8 +128,7 @@ void main() {
 
   testWidgets('UX-COL-2 + UI-COL-4：快速入口按钮展开面板并聚焦标题', (tester) async {
     await launchApp(tester);
-    await tapAndWait(tester, find.byKey(const Key('collapseCapture')));
-    expect(find.byKey(const Key('capturePanel')), findsNothing);
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
 
     await tapAndWait(tester, find.byKey(const Key('quickEntry')));
     await settle(tester);
@@ -142,8 +145,7 @@ void main() {
 
   testWidgets('UX-COL-2：焦点在壳层子树内时，Ctrl+Alt+Space 展开面板', (tester) async {
     await launchApp(tester);
-    await tapAndWait(tester, find.byKey(const Key('collapseCapture')));
-    expect(find.byKey(const Key('capturePanel')), findsNothing);
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
 
     await refocusShell(tester);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
@@ -162,12 +164,12 @@ void main() {
     );
   });
 
-  testWidgets('UX-COL-2 缺陷取证：收进收件箱后面板收起，直接按 Ctrl+Alt+Space 应仍能展开', (
+  testWidgets('UX-COL-2：提交后面板收起，不点别处直接按 Ctrl+Alt+Space 应展开（自然状态）', (
     tester,
   ) async {
     await launchApp(tester);
     await ensurePanelOpen(tester);
-    await tester.enterText(find.byKey(const Key('titleField')), '快捷键缺陷探针');
+    await tester.enterText(find.byKey(const Key('titleField')), '快捷键自然探针');
     await tester.pump();
     await tapAndWait(tester, find.byKey(const Key('submitCapture')));
     await waitFor(tester, find.byKey(const Key('capturePanelCollapsed')), reason: '提交完成并收起');
@@ -183,8 +185,9 @@ void main() {
       find.byKey(const Key('capturePanel')),
       findsOneWidget,
       reason:
-          'UX-COL-2：提交后焦点落到路由 FocusScope（CallbackShortcuts 之外），'
-          '快捷键不触发。2026-12-06 实机复现，见 features/collect.md Gotchas',
+          'UI-SHELL-8：持有焦点的控件消失后快捷键照样生效（2026-12-07 落地：'
+          '壳层根 FocusScope 让焦点不落到壳层之外）。2026-12-06 实机复现过失效，'
+          '取证与实验见 features/collect.md Gotchas',
     );
   });
 
@@ -503,6 +506,7 @@ void main() {
     }
 
     await pickTheme('light');
+    await ensurePanelOpen(tester); // 切主题后页面重挂载，面板回到一律收起态
     final light = routeColors(tester, 'collect');
     expect(light.primary, AppColorsLight.primary);
     expect(light.background, AppColorsLight.background);
@@ -511,6 +515,7 @@ void main() {
     await shot(tester, 'collect-ui-05-light');
 
     await pickTheme('dark');
+    await ensurePanelOpen(tester);
     final dark = routeColors(tester, 'collect');
     expect(dark.primary, AppColorsDark.primary);
     expect(dark.background, AppColorsDark.background);
@@ -546,6 +551,12 @@ void main() {
     await tapAndWait(tester, find.byKey(const Key('openJudge')));
     await settle(tester);
     expect(find.byKey(const Key('route-judge')), findsOneWidget, reason: 'UX-COL-9 进入判断');
+    // 判断队列是一次性快照查询（JudgePage._load），IO 慢时首帧还没有卡：有界等首张出现。
+    await waitFor(
+      tester,
+      find.byKey(const Key('judgeCard')),
+      reason: '进入判断后首张判断卡出现',
+    );
     var guard = 0;
     while (find.byKey(const Key('judgeCard')).evaluate().isNotEmpty && guard < 12) {
       guard++;
@@ -554,7 +565,7 @@ void main() {
       await settle(tester);
     }
     expect(guard, lessThan(12), reason: '过卡循环没有收敛');
-    expect(find.text('判断完成'), findsOneWidget, reason: '判断完成摘要');
+    await waitFor(tester, find.text('判断完成'), reason: '判断完成摘要');
     await tapAndWait(tester, find.byKey(const Key('judgeBackToCollect')));
     await settle(tester);
     expect(find.byKey(const Key('route-collect')), findsOneWidget);
@@ -588,11 +599,17 @@ void main() {
       reason: 'UI-COL-10 收件箱空的文案是「开始判断 0」（02-收集-收件箱空 页；「开始判断」只在加载中出现）',
     );
     expect(
+      find.byKey(const Key('capturePanelCollapsed')),
+      findsOneWidget,
+      reason: 'UX-COL-4 判断回收集页重挂载（等价新启动）后仍一律收起',
+    );
+    await tapAndWait(tester, find.byKey(const Key('expandCapture')));
+    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
+    expect(
       find.byKey(const Key('collapseCapture')),
       findsNothing,
-      reason: 'UI-COL-2 收件箱空时不显示收起',
+      reason: 'UI-COL-2 收件箱空时面板不显示收起',
     );
-    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
     await shot(tester, 'collect-ui-07-empty');
   });
 }

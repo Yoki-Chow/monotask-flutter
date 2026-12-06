@@ -72,6 +72,11 @@ void main() {
         ),
       ),
     );
+    // 启动一律收起（UX-COL-4，2026-12-07）：这里拍的是 02-收集 主页面状态
+    //（面板展开带草稿），先点「展开面板」再出图。
+    await tester.tap(find.byKey(const Key('expandCapture')));
+    await tester.pump();
+    await tester.pump();
     await expectGolden(
       tester,
       'goldens/collect_page.${dark ? 'dark' : 'light'}.png',

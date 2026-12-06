@@ -197,6 +197,37 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('UI-SHELL-9 + UI-SHELL-12：同步状态绿点读主题色板 token，深色换 AppColorsDark.success', (tester) async {
+    Color? dotColor() =>
+        (tester.widget<Container>(find.byKey(const Key('sync-dot'))).decoration
+                as BoxDecoration)
+            .color;
+
+    Future<void> pumpWithMode(ThemeMode mode) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await setSurface(tester, const Size(1440, 900));
+      await tester.pumpWidget(
+        MonotaskApp(db: db, themeMode: ValueNotifier(mode)),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    await pumpWithMode(ThemeMode.light);
+    expect(
+      dotColor(),
+      AppColorsLight.success,
+      reason: '浅色：绿点 = 色板 success token（#22803C）',
+    );
+    await pumpWithMode(ThemeMode.dark);
+    expect(
+      dotColor(),
+      AppColorsDark.success,
+      reason: '深色：绿点换深色色板 success token（#4CB782），不写死浅色值',
+    );
+    await finish(tester);
+  });
+
   testWidgets('侧栏折叠态：悬停图标显示 tooltip（A4）', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('sidebar-collapse')));

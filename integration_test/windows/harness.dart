@@ -63,10 +63,9 @@ Future<void> launchApp(WidgetTester tester) async {
 }
 
 /// 把焦点放回 App 壳层子树，发快捷键前调用。
-/// 持有焦点的控件被销毁后（提交后收集面板收起、离开搜索页、切路由），primaryFocus 落到
-/// 路由的 FocusScope，它在 CallbackShortcuts 之外，之后所有快捷键都不触发，直到用户再点进
-/// 一个输入框。这里等价于「用户点了一下能拿焦点的常驻控件」，不是用户路径的替代：
-/// 要取证「自然状态下快捷键是否可用」，不要调用它。
+/// 2026-12-07 起壳层根有 FocusScope（UI-SHELL-8），持有焦点的控件销毁后焦点留在
+/// 壳层子树内，快捷键自然状态就能触发，这个函数不再必需；保留给「把焦点挪回
+/// 壳层 Focus 节点」的显式取证用。
 Future<void> refocusShell(WidgetTester tester) async {
   final node = _shellFocus;
   if (node == null || !node.canRequestFocus) {

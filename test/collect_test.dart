@@ -9,8 +9,9 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'ui_test_support.dart';
 
 /// 收集页取证（design/pages/02-收集 5 个状态页 + features/collect.md 完成判据 1–5）：
-/// 面板默认展开、提交收起并持久化、标题必填、草稿跨收起 / 跨判断保留、连续收集、
-/// 快速入口（按钮 + Ctrl+Alt+Space）、空态与判断入口禁用、页内搜索、采集时间文案。
+/// 启动一律收起、收起不持久化（UX-COL-4 / UI-COL-2，2026-12-06 裁定 2026-12-07 落地）、
+/// 标题必填、草稿跨收起 / 跨判断保留、连续收集、快速入口（按钮 + Ctrl+Alt+Space）、
+/// 空态与判断入口禁用、页内搜索、采集时间文案。
 /// 判据 6（系统分享接收）按 collect.md 标注「Windows 端待定」跳过。
 void main() {
   late AppDatabase db;
@@ -38,6 +39,12 @@ void main() {
   String textOf(WidgetTester tester, String key) =>
       tester.widget<ShadInput>(find.byKey(Key(key))).controller!.text;
 
+  /// 启动一律收起：输入前先展开。
+  Future<void> expandPanel(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('expandCapture')));
+    await settle(tester);
+  }
+
   /// 输入后的「提交可用」要等一帧（onChanged → setState），先 pump 再点。
   Future<void> submit(WidgetTester tester) async {
     await tester.pump();
@@ -45,11 +52,14 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('判据1+5：面板默认展开；提交标题+描述后列表出现该条目，面板收起并持久化', (tester) async {
+  testWidgets('判据1+5：启动面板一律收起；展开后提交标题+描述，列表出现该条目，提交即收起且不持久化', (
+    tester,
+  ) async {
     await pumpApp(tester);
-    expect(find.byKey(const Key('capturePanel')), findsOneWidget);
-    expect(find.byKey(const Key('titleField')), findsOneWidget);
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
+    expect(find.byKey(const Key('titleField')), findsNothing);
 
+    await expandPanel(tester);
     await tester.enterText(find.byKey(const Key('titleField')), '买牛奶');
     await tester.enterText(find.byKey(const Key('noteField')), '下班顺路');
     await submit(tester);
@@ -62,12 +72,17 @@ void main() {
     expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
     expect(inInbox('买牛奶'), findsOneWidget);
     expect(inInbox('下班顺路'), findsOneWidget);
-    expect(await db.metaGet('capturePanelCollapsed'), '1', reason: '收起状态跨会话保留');
+    expect(
+      await db.metaGet('capturePanelCollapsed'),
+      isNull,
+      reason: '收起状态不持久化（UX-COL-4：展开只在本次会话内有效）',
+    );
     await closeDb(tester);
   });
 
   testWidgets('判据2：只填描述不填标题时，提交不可用', (tester) async {
     await pumpApp(tester);
+    await expandPanel(tester);
     await tester.enterText(find.byKey(const Key('titleField')), '  ');
     await tester.enterText(find.byKey(const Key('noteField')), '只有描述');
     await tester.pump();
@@ -79,9 +94,10 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判据3：收起再展开草稿仍在；收起状态换新 App 实例仍保留', (tester) async {
+  testWidgets('判据3：收起再展开草稿仍在；换新 App 实例一律收起、不跨进程保留展开', (tester) async {
     await db.captureInboxItem(title: '占位条目'); // 收起键只在收件箱非空时出现（02-收集-收件箱空）
     await pumpApp(tester);
+    await expandPanel(tester);
     await tester.enterText(find.byKey(const Key('titleField')), '草稿标题');
     await tester.enterText(find.byKey(const Key('noteField')), '草稿描述');
     await tester.pump();
@@ -96,21 +112,23 @@ void main() {
     expect(textOf(tester, 'titleField'), '草稿标题');
     expect(textOf(tester, 'noteField'), '草稿描述');
 
-    // 收起后换新 App 实例（同库）：仍是收起态
+    // 换新 App 实例（同库）：一律收起、不持久化；展开状态不跨实例保留。
+    // 草稿挂在壳层内存：pumpWidget 复用壳层 State，草稿还在（收起条仍提示草稿）；
+    // 真跨进程不保留由 integration_test/windows/collect_flow_test.dart 取证。
     await tester.tap(find.byKey(const Key('collapseCapture')));
     await settle(tester);
     await pumpApp(tester);
     expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
     expect(find.byKey(const Key('titleField')), findsNothing);
-    // 草稿挂在壳层内存（同一次运行内跨页面重建保留），收起状态持久化到 local_meta。
     expect(find.text('收集面板已收起 · 草稿已保留'), findsOneWidget);
-    expect(await db.metaGet('capturePanelCollapsed'), '1');
+    expect(await db.metaGet('capturePanelCollapsed'), isNull);
     await closeDb(tester);
   });
 
   testWidgets('判据4：连续收集开时提交，面板不收起、字段清空、可继续录入', (tester) async {
     await db.metaSet('continuousCapture', '1');
     await pumpApp(tester);
+    await expandPanel(tester);
 
     await tester.enterText(find.byKey(const Key('titleField')), '第一条');
     await submit(tester);
@@ -159,6 +177,7 @@ void main() {
     expect(await db.metaGet('continuousCapture'), '1');
 
     await go(tester, '收集');
+    await expandPanel(tester);
     await tester.enterText(find.byKey(const Key('titleField')), '连续模式');
     await submit(tester);
     expect(
@@ -172,8 +191,7 @@ void main() {
   testWidgets('快速入口：顶栏按钮与 Ctrl+Alt+Space 都展开面板并聚焦标题', (tester) async {
     await db.captureInboxItem(title: '占位条目'); // 收起键只在收件箱非空时出现
     await pumpApp(tester);
-    await tester.tap(find.byKey(const Key('collapseCapture')));
-    await settle(tester);
+    // 启动一律收起（UX-COL-4），起点就是收起态。
     expect(find.byKey(const Key('titleField')), findsNothing);
 
     await tester.tap(find.byKey(const Key('quickEntry')));
@@ -187,7 +205,7 @@ void main() {
       isTrue,
       reason: '快速入口直达标题输入框',
     );
-    expect(await db.metaGet('capturePanelCollapsed'), '0');
+    expect(await db.metaGet('capturePanelCollapsed'), isNull);
 
     await tester.tap(find.byKey(const Key('collapseCapture')));
     await settle(tester);
@@ -207,6 +225,7 @@ void main() {
 
   testWidgets('收件箱为空：开始判断禁用、空态、面板无收起键；进判断再回来草稿仍在', (tester) async {
     await pumpApp(tester);
+    await expandPanel(tester);
     final judge = tester.widget<ShadButton>(find.byKey(const Key('openJudge')));
     expect(judge.onPressed, isNull, reason: '收件箱为空时判断入口禁用');
     expect(find.byKey(const Key('state-empty')), findsOneWidget);
@@ -233,6 +252,11 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('route-collect')), findsOneWidget);
     expect(find.byKey(const Key('judgeCard')), findsNothing);
+    // 重挂载（等价新启动）一律收起；草稿挂在壳层，收起条提示草稿仍在。
+    expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
+    expect(find.text('收集面板已收起 · 草稿已保留'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('expandCapture')));
+    await settle(tester);
     expect(textOf(tester, 'titleField'), '未提交的草稿', reason: '草稿挂在壳层，跨判断保留');
     await closeDb(tester);
   });

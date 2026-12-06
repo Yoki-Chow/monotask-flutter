@@ -220,10 +220,13 @@ class Sidebar extends StatelessWidget {
                       children: [
                         if (wide) ...[
                           Container(
+                            key: const Key('sync-dot'),
                             width: 8,
                             height: 8,
-                            decoration: const BoxDecoration(
-                              color: AppColorsLight.success,
+                            decoration: BoxDecoration(
+                              // 绿点读主题色板 token（UI-SHELL-9 / UI-SHELL-12），
+                              // 深色用 AppColorsDark.success，不写死浅色值。
+                              color: colors.custom['success'],
                               shape: BoxShape.circle,
                             ),
                           ),
@@ -235,8 +238,8 @@ class Sidebar extends StatelessWidget {
                             width: 8,
                             height: 8,
                             margin: const EdgeInsets.only(top: 8),
-                            decoration: const BoxDecoration(
-                              color: AppColorsLight.success,
+                            decoration: BoxDecoration(
+                              color: colors.custom['success'],
                               shape: BoxShape.circle,
                             ),
                           ),

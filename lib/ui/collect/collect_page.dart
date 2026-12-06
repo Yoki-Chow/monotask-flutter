@@ -18,7 +18,8 @@ import 'judge_page.dart';
 /// 顶栏：标题 + 页内搜索（13-交互状态「浏览管理页统一 260px 页内检索框」）+「快速入口」
 /// （展开面板并聚焦标题，同 Ctrl+Alt+Space）+「开始判断 N」（收件箱为空禁用）。
 /// 收集面板：surfaceLow 卡，标题必填 / 描述 / 收起 / 收进收件箱；连续收集开关在设置页。
-/// 收起状态持久化，草稿跨收起保留（[CaptureDraft] 由壳层持有，进判断再回来也在）。
+/// 启动一律收起、展开只在本次会话内有效（UX-COL-4 / UI-COL-2），草稿跨收起保留
+///（[CaptureDraft] 由壳层持有，进判断再回来也在）。
 /// 收件箱：「收件箱」标题 + 行列表；收件箱空 / 搜索无结果 / 加载失败各有状态页；首帧骨架。
 /// 判断走路由 judge（[onStartJudge]）；无壳层时（安卓原型）内嵌判断页。
 class CollectPage extends StatefulWidget {
@@ -44,8 +45,6 @@ class CollectPage extends StatefulWidget {
 }
 
 class _CollectPageState extends State<CollectPage> {
-  static const _collapsedKey = 'capturePanelCollapsed';
-
   // 控制器挂在 State 上：收起面板只移除面板 widget，草稿仍在（collect.md）。
   late final TextEditingController _title = TextEditingController(
     text: widget.draft?.title ?? '',
@@ -55,7 +54,10 @@ class _CollectPageState extends State<CollectPage> {
   );
   final _titleFocus = FocusNode();
   bool _continuous = false;
-  bool _collapsed = false;
+
+  // 每次启动一律收起（UX-COL-4 / UI-COL-2）；收起状态不持久化，
+  // 展开只在本次会话内有效。页面重挂载（进判断再回来）同视为一次启动。
+  bool _collapsed = true;
   bool _judging = false;
   String _query = '';
 
@@ -107,11 +109,9 @@ class _CollectPageState extends State<CollectPage> {
 
   Future<void> _loadMeta() async {
     final continuous = await widget.db.metaGet('continuousCapture');
-    final collapsed = await widget.db.metaGet(_collapsedKey);
     if (!mounted) return;
     setState(() {
       _continuous = continuous == '1';
-      _collapsed = collapsed == '1';
     });
   }
 
@@ -155,10 +155,9 @@ class _CollectPageState extends State<CollectPage> {
   bool get _hasDraft =>
       _title.text.trim().isNotEmpty || _note.text.trim().isNotEmpty;
 
-  /// 收起状态跨会话保留（02-收集-面板收起 批注）。
+  /// 收起 / 展开只改本次会话内的内存态（UX-COL-4）。
   void _setCollapsed(bool value) {
     setState(() => _collapsed = value);
-    widget.db.metaSet(_collapsedKey, value ? '1' : '0');
   }
 
   /// 快速入口：直达收集面板并聚焦标题（顶栏按钮与 Ctrl+Alt+Space 同一入口）。

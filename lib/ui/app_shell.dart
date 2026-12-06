@@ -31,6 +31,8 @@ import 'tokens.dart';
 /// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级（页面可经 [PageHotkeys] 接管）、
 /// Ctrl+F 全局搜索、Ctrl+A 交给当前页面（行动页：全选 / 进入多选）、
 /// Ctrl+Alt+Space 交给当前页面（收集页：展开收集面板并聚焦标题）。
+/// App 内快捷键在窗口有焦点即生效（UI-SHELL-8，2026-12-07 落地）：壳层根的
+/// FocusScope 让持有焦点的控件销毁后焦点留在壳层子树内，按键始终途经 CallbackShortcuts。
 /// 断点（14-响应式）：≤1200 侧栏自动折叠且详情面板收起；≤900 头部精简。
 class AppShell extends StatefulWidget {
   final AppDatabase db;
@@ -132,6 +134,10 @@ class _AppShellState extends State<AppShell> {
     final colors = theme.colorScheme;
     // CallbackShortcuts 必须是获焦节点的祖先：按键事件沿焦点链向上冒泡。
     // 内层 Focus(autofocus) 在没有控件获焦时持有焦点，空焦点态也能响应快捷键。
+    // 外层 FocusScope 是壳层子树的焦点边界（UI-SHELL-8）：持有焦点的控件销毁后，
+    // 框架 unfocus(previouslyFocusedChild) 把焦点还给本 scope 的上一个焦点子
+    //（通常是这个 Focus 节点），焦点不再落到 Navigator 的路由 FocusScope，
+    // 按键继续途经壳层的 CallbackShortcuts。
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyB, control: true):
@@ -148,9 +154,10 @@ class _AppShellState extends State<AppShell> {
         ): () =>
             _hotkeys.onQuickCapture?.call(),
       },
-      child: Focus(
-        autofocus: true,
-        child: LayoutBuilder(
+      child: FocusScope(
+        child: Focus(
+          autofocus: true,
+          child: LayoutBuilder(
           builder: (context, constraints) {
             final layout = shellLayoutForWidth(constraints.maxWidth);
             if (layout != _lastLayout) {
@@ -224,6 +231,7 @@ class _AppShellState extends State<AppShell> {
               ),
             );
           },
+          ),
         ),
       ),
     );
