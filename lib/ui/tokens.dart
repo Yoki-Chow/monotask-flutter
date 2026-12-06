@@ -78,6 +78,18 @@ abstract final class AppTokens {
   /// ≤ 900：头部精简，分段控件隐藏，主按钮缩短。
   static const double breakpointMinimal = 900;
 
+  // ---- 设置页（docs/ui/windows/settings.md，数值来自 2026-12-06 Cursor 设置页实测） ----
+  /// 左分类栏宽（UI-SET-1）。
+  static const double settingsCategoryBarWidth = 268;
+  /// 内容列最大宽（UI-SET-1）。
+  static const double settingsContentMaxWidth = 788;
+  /// 内容列上留白（UI-SET-1）。
+  static const double settingsContentTopPadding = 64;
+  /// 分类项高（UI-SET-13）。
+  static const double settingsCategoryItemHeight = 34;
+  /// 设置行高（UI-SET-17）。
+  static const double settingsRowHeight = 70;
+
   // ---- 组件规格（13-交互状态） ----
   /// 开关轨道 38x22，滑块 18x18。
   static const double switchTrackWidth = 38;

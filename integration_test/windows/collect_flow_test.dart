@@ -208,6 +208,8 @@ void main() {
     await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
     await settle(tester);
     expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    // 两栏布局：连续收集开关在「收集」分类页里。
+    await tapAndWait(tester, find.byKey(const Key('settings-category-collect')));
 
     final scrollable = find.descendant(
       of: find.byKey(const Key('settingsScroll')),

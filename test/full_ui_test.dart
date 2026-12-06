@@ -748,6 +748,12 @@ void main() {
     await go(tester, '设置');
 
     // 设置页较长：滚动到目标再交互（ListView 懒构建）。
+    // 两栏布局：先切到目标分类，再在内容区里滚动（settingsScroll 是内容区滚动视图）。
+    Future<void> gotoCategory(String id) async {
+      await tester.tap(find.byKey(Key('settings-category-$id')));
+      await settle(tester);
+    }
+
     final settingsScrollable = find.descendant(
       of: find.byKey(const Key('settingsScroll')),
       matching: find.byType(Scrollable),
@@ -758,13 +764,16 @@ void main() {
       await settle(tester);
     }
 
-    // 开关：减压出口、回顾提醒 → 落 local_meta
+    // 开关：减压出口（收集分类）、回顾提醒（回顾与归档分类）→ 落 local_meta
+    await gotoCategory('collect');
     await revealAndTap(find.byKey(const Key('settings-reliefExit')));
     expect(await db.metaGet('reliefExit'), '1');
+    await gotoCategory('reviewArchive');
     await revealAndTap(find.byKey(const Key('settings-reviewNotify')));
     expect(await db.metaGet('reviewNotify'), '1');
 
     // 标签管理：已有组 #工作；新建未分组标签「宅家」
+    await gotoCategory('tags');
     await tester.scrollUntilVisible(
       inRoute('settings', find.text('#工作')),
       250,
@@ -801,7 +810,8 @@ void main() {
       reason: '删除后列表消失',
     );
 
-    // 立即导出：先经注入选择目录，再触发导出
+    // 立即导出：先经注入选择目录，再触发导出（数据与导出分类）
+    await gotoCategory('dataExport');
     await revealAndTap(find.byKey(const Key('pickExportDir')));
     await settle(tester);
     expect(

@@ -134,6 +134,9 @@ void main() {
   testWidgets('连续收集开关在设置页：切换持久化，影响收集页提交行为', (tester) async {
     await pumpApp(tester);
     await go(tester, '设置');
+    // 两栏布局：连续收集在「收集」分类页里。
+    await tester.tap(find.byKey(const Key('settings-category-collect')));
+    await settle(tester);
     final scrollable = find.descendant(
       of: find.byKey(const Key('settingsScroll')),
       matching: find.byType(Scrollable),

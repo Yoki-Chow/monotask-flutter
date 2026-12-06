@@ -60,6 +60,9 @@ void main() {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('nav-item-4')));
     await settle(tester);
+    // 两栏布局：减压出口开关在「收集」分类页里。
+    await tester.tap(find.byKey(const Key('settings-category-collect')));
+    await settle(tester);
 
     await tester.tap(find.byKey(const Key('settings-reliefExit')));
     await settle(tester);
