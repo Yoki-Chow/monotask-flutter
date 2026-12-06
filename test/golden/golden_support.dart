@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -6,8 +7,58 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/domain/app_clock.dart';
 import 'package:monotask/ui/theme.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+
+/// golden 的固定时钟：页面数据与渲染都锚定这一天，与运行日无关。
+/// goldens/*.png 基线按 2026-12-02 生成，注入时间必须等于基线生成日，
+/// 比对才成立；审核工人重录基线时同步改这一行。
+final DateTime goldenNow = DateTime(2026, 12, 2, 12);
+
+/// 测试体开头调用一次：注入固定时钟（数据写库与页面渲染都用它），
+/// 测试结束时还原真实时钟。
+void useGoldenClock(WidgetTester tester) {
+  setAppClockForTest(() => goldenNow);
+  addTearDown(() => setAppClockForTest(DateTime.now));
+}
+
+/// 从 .dart_tool/package_config.json 解析包的安装目录。
+/// 不再按 pub 镜像目录名猜路径：pub.dev、pub.flutter-io.cn 或任意
+/// PUB_CACHE 位置都适用（CI 上 18 条 golden 之前全挂在硬编码镜像目录）。
+String _packageRoot(String name) {
+  final config = File('.dart_tool/package_config.json');
+  if (!config.existsSync()) {
+    throw StateError(
+      '找不到 .dart_tool/package_config.json：先在 app/flutter 下跑 flutter pub get',
+    );
+  }
+  final map = jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
+  for (final package in (map['packages'] as List).cast<Map>()) {
+    if (package['name'] == name) {
+      final uri = config.uri.resolveUri(Uri.parse(package['rootUri'] as String));
+      return _dirPath(uri);
+    }
+  }
+  throw StateError('package_config.json 里没有 $name');
+}
+
+String _dirPath(Uri uri) {
+  final path = uri.toFilePath(windows: Platform.isWindows);
+  return path.endsWith('/') || path.endsWith(r'\')
+      ? path.substring(0, path.length - 1)
+      : path;
+}
+
+/// flutter 安装根：优先 FLUTTER_ROOT；`flutter test` 的 VM 在
+/// `<flutterRoot>/bin/cache/dart-sdk/bin/dart.exe`，缺环境变量时由此回推。
+String get _flutterRoot {
+  final env = Platform.environment['FLUTTER_ROOT'];
+  if (env != null) return env;
+  return Directory(
+    Platform.resolvedExecutable,
+  ).parent.parent.parent.parent.parent.path;
+}
 
 /// golden 取证用的真实字体加载。
 /// `flutter test` 默认用测试字体渲染所有文字（方块），这里把 pubspec 里声明的
@@ -16,16 +67,8 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 /// 送进光栅化器，截图仍是方块（已实测，见 .audit/ui-refactor/font-probe.png）。
 Future<void> loadGoldenFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final pubCache =
-      Platform.environment['PUB_CACHE'] ??
-      '${Platform.environment['LOCALAPPDATA']}\\Pub\\Cache';
-  final lucide = Directory('$pubCache\\hosted\\pub.flutter-io.cn')
-      .listSync()
-      .whereType<Directory>()
-      .where((d) => d.path.contains('lucide_icons_flutter-'))
-      .first
-      .path;
-  final flutterRoot = Platform.environment['FLUTTER_ROOT'] ?? 'D:\\flutter';
+  final lucideRoot = _packageRoot('lucide_icons_flutter');
+  final flutterRoot = _flutterRoot;
 
   Future<void> load(String family, List<String> paths) async {
     final loader = FontLoader(family);
@@ -46,10 +89,10 @@ Future<void> loadGoldenFonts() async {
     'assets/fonts/NotoSansSC-Bold.ttf',
   ]);
   await load('MaterialIcons', [
-    '$flutterRoot\\bin\\cache\\artifacts\\material_fonts\\MaterialIcons-Regular.otf',
+    '$flutterRoot/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf',
   ]);
   await load('packages/lucide_icons_flutter/Lucide', [
-    '$lucide\\assets\\lucide.ttf',
+    '$lucideRoot/assets/lucide.ttf',
   ]);
 }
 

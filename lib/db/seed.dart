@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' show Value;
 
+import '../domain/app_clock.dart';
 import '../domain/enums.dart';
 import '../domain/transition.dart';
 import 'app_database.dart';
@@ -12,7 +13,7 @@ Future<void> seedIfEmpty(AppDatabase db) async {
   if (marker != null) return;
 
   final ts = TransitionService(db);
-  final now = DateTime.now();
+  final now = appNow();
   final today = DateTime(now.year, now.month, now.day, 9);
 
   int day(int d) => today.add(Duration(days: d)).millisecondsSinceEpoch;

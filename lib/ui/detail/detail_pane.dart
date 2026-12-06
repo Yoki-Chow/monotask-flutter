@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
@@ -336,7 +337,7 @@ class _DetailPaneState extends State<DetailPane> {
       );
       return;
     }
-    final now = DateTime.now();
+    final now = appNow();
     final today = DateTime(now.year, now.month, now.day, 9);
     await widget.db.updateItemFields(
       item.id,

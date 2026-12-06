@@ -1,9 +1,11 @@
 /// 展示层日期格式化：日程标签与归档月份分组用。
 library;
 
+import '../../domain/app_clock.dart';
+
 String scheduleLabel(int millis) {
   final dt = DateTime.fromMillisecondsSinceEpoch(millis);
-  final now = DateTime.now();
+  final now = appNow();
   final today = DateTime(now.year, now.month, now.day);
   final day = DateTime(dt.year, dt.month, dt.day);
   final diff = day.difference(today).inDays;

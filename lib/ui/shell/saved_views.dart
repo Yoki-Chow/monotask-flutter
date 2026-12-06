@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 
 /// 清单视图（actions.md saved-views）：一组筛选条件命名保存，一键切回。
 /// 持久化在 meta 表 `savedViews` 键（JSON 数组），PR2 只落侧栏入口，
@@ -46,7 +47,7 @@ class SavedViewsStore extends ChangeNotifier {
 
   Future<SavedView> add(String name, {String? tagID}) async {
     final view = SavedView(
-      id: 'sv_${DateTime.now().microsecondsSinceEpoch}',
+      id: 'sv_${appNow().microsecondsSinceEpoch}',
       name: name,
       tagID: tagID,
     );

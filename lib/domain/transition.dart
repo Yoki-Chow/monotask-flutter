@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../db/app_database.dart';
+import 'app_clock.dart';
 import 'enums.dart';
 
 /// 判断归类的目标，唯一合法入口形态（judge.md 归类选择器 + 引导模式终点）。
@@ -54,7 +55,7 @@ class TransitionService {
   TransitionService(this.db, {int Function()? nowMillis})
     : _nowMillis = nowMillis ?? _defaultNow;
 
-  static int _defaultNow() => DateTime.now().millisecondsSinceEpoch;
+  static int _defaultNow() => appNow().millisecondsSinceEpoch;
 
   Future<TaskItem> _reload(String id) async {
     final item = await db.taskItemById(id);

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../tokens.dart';
 import 'action_row.dart';
@@ -39,7 +40,7 @@ class _ScheduleViewState extends State<ScheduleView> {
   late DateTime _selected = _today;
 
   DateTime get _today {
-    final now = DateTime.now();
+    final now = appNow();
     return DateTime(now.year, now.month, now.day);
   }
 

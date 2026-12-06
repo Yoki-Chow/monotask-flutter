@@ -12,12 +12,14 @@ import 'golden_support.dart';
 /// 归档页浅色 golden，对照 design/pages/11-归档 基础页（内容区 1196x860）：
 /// 归档内检索（SearchBox）、时间 倒序、批量恢复、月度时间线（行 = 多选圈 +
 /// 类型 + 标题 + 完成了 MM-dd + 原路恢复）、右侧归档统计（本月 / 上月 / 全部）。
-/// 完成日期随运行日取「今天 / 昨天」，月分组标签用本月与上月月份，均稳定。
+/// 时钟注入 useGoldenClock：「完成了 M-dd」与本月 / 上月计数锚定 goldenNow
+/// （基线生成日），不随运行日变化。
 void main() {
   testWidgets('归档页 · 浅色', (tester) async {
+    useGoldenClock(tester);
     final db = AppDatabase.memory();
     final ts = TransitionService(db);
-    final now = DateTime.now();
+    final now = goldenNow;
     final lastMonth = DateTime(now.year, now.month - 1, 15, 9);
     int at(int dayOffset, int h, int m) => DateTime(
       now.year,

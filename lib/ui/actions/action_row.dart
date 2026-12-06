@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../shared/task_row.dart';
 
@@ -108,7 +109,7 @@ class ActionRow extends StatelessWidget {
     if (item.scheduledAt != null) {
       return '${_dayTime(item.scheduledAt!, now)} 提醒';
     }
-    final current = now ?? DateTime.now();
+    final current = now ?? appNow();
     final since = DateTime.fromMillisecondsSinceEpoch(item.updatedAt);
     final days = DateTime(
       current.year,
@@ -123,7 +124,7 @@ class ActionRow extends StatelessWidget {
   static String timeLabel(int millis, {DateTime? now}) {
     final d = DateTime.fromMillisecondsSinceEpoch(millis);
     if (d.hour == 0 && d.minute == 0) {
-      final current = now ?? DateTime.now();
+      final current = now ?? appNow();
       final day = DateTime(d.year, d.month, d.day);
       final diff = day
           .difference(DateTime(current.year, current.month, current.day))
@@ -134,7 +135,7 @@ class ActionRow extends StatelessWidget {
   }
 
   static String _dayTime(int millis, DateTime? now) {
-    final current = now ?? DateTime.now();
+    final current = now ?? appNow();
     final today = DateTime(current.year, current.month, current.day);
     final d = DateTime.fromMillisecondsSinceEpoch(millis);
     final day = DateTime(d.year, d.month, d.day);

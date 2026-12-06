@@ -1,5 +1,7 @@
 import 'dart:math';
 
+import 'app_clock.dart';
+
 /// 混合逻辑时钟。序列化为定宽字符串，字典序比较等于逻辑序比较，
 /// 这是同步侧 LWW 与增量游标的唯一依据（contracts/schema.md）。
 ///
@@ -60,8 +62,7 @@ class HlcClock {
     Hlc(0, 0, nodeId);
   }
 
-  static int _defaultPhysicalMillis() =>
-      DateTime.now().millisecondsSinceEpoch;
+  static int _defaultPhysicalMillis() => appNow().millisecondsSinceEpoch;
 
   Hlc tick() {
     final now = _physicalMillis();

@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/transition.dart';
 import '../actions/action_row.dart' show ActionRow;
@@ -64,7 +65,7 @@ class _ReviewPageState extends State<ReviewPage> {
     };
     if (_lastReviewAt == null) return '$cadence · 从未回顾';
     final last = DateTime.fromMillisecondsSinceEpoch(_lastReviewAt!);
-    final now = DateTime.now();
+    final now = appNow();
     final days = DateTime(now.year, now.month, now.day)
         .difference(DateTime(last.year, last.month, last.day))
         .inDays;
@@ -75,10 +76,10 @@ class _ReviewPageState extends State<ReviewPage> {
   String get _nextReviewLine {
     final base = _lastReviewAt != null
         ? DateTime.fromMillisecondsSinceEpoch(_lastReviewAt!)
-        : DateTime.now();
+        : appNow();
     final next = DateTime(base.year, base.month, base.day + _cycleDays, 9);
     const weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-    final thisYear = DateTime.now().year;
+    final thisYear = appNow().year;
     final date = next.year == thisYear
         ? '${next.month}-${next.day.toString().padLeft(2, '0')}'
         : '${next.year}-${next.month}-${next.day.toString().padLeft(2, '0')}';
@@ -86,7 +87,7 @@ class _ReviewPageState extends State<ReviewPage> {
   }
 
   Future<void> _finish() async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final now = appNow().millisecondsSinceEpoch;
     await widget.db.metaSet(_lastReviewKey, '$now');
     if (!mounted) return;
     setState(() {
@@ -208,7 +209,7 @@ class _ReviewPageState extends State<ReviewPage> {
 
   List<TaskItem> _todayActions(List<TaskItem>? actions) {
     if (actions == null) return const <TaskItem>[];
-    final now = DateTime.now();
+    final now = appNow();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
     return actions

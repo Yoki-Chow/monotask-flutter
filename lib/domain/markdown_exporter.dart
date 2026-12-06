@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import '../db/app_database.dart';
+import 'app_clock.dart';
 
 /// Markdown 导出（settings.md export / tags.md export-tags）：
 /// 一条目一文件，frontmatter 含 title/kind/status/tags（全路径记法）/时间戳，
@@ -73,7 +74,7 @@ class MarkdownExporter {
     if (dirPath == null || dirPath.isEmpty) return 0;
     final dir = Directory(dirPath);
     if (!await dir.exists()) return 0;
-    if (await db.metaGet('lastExportDay') == _dayKey(DateTime.now())) {
+    if (await db.metaGet('lastExportDay') == _dayKey(appNow())) {
       return 0;
     }
     return _exportAndStamp(dir);
@@ -84,7 +85,7 @@ class MarkdownExporter {
 
   Future<int> _exportAndStamp(Directory dir) async {
     final n = await exportTo(dir);
-    final now = DateTime.now();
+    final now = appNow();
     await db.metaSet('lastExportDay', _dayKey(now));
     await db.metaSet('lastExportAt', now.millisecondsSinceEpoch.toString());
     return n;

@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../db/app_database.dart';
+import 'app_clock.dart';
 import 'enums.dart';
 
 /// 标签单点写入口（tags.md）：建组 / 建标签 / 重命名 / tombstone 删除 / 挂载守卫。
@@ -12,7 +13,7 @@ class TagService {
 
   TagService(this.db);
 
-  int _now() => DateTime.now().millisecondsSinceEpoch;
+  int _now() => appNow().millisecondsSinceEpoch;
 
   /// 建标签；isGroup = true 建组。parentID 非空时必须指向存活的组（两级封顶）。
   Future<Tag> createTag({

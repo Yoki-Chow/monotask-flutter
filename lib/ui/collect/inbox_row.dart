@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../tokens.dart';
 
 /// 收件箱行（02-收集 316,384 1132x50）：行首 6px accent 圆点 @340，标题 14 @364，
@@ -137,7 +138,7 @@ const _weekdays = ['周一', '周二', '周三', '周四', '周五', '周六', '
 /// 采集时间文案（02-收集 1358,400：今天「10:24」、昨天「昨天」、本周内「周一」，
 /// 更早「M月d日」）。[millis] 是 updatedAt。
 String captureTimeLabel(int millis, {DateTime? now}) {
-  final n = now ?? DateTime.now();
+  final n = now ?? appNow();
   final t = DateTime.fromMillisecondsSinceEpoch(millis);
   final today = DateTime(n.year, n.month, n.day);
   final days = today.difference(DateTime(t.year, t.month, t.day)).inDays;

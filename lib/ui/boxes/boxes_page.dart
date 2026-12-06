@@ -2,6 +2,7 @@
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/defaults.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
@@ -752,7 +753,7 @@ class TrashRow extends StatelessWidget {
     if (cycleDays == null) return null;
     final trashedAt = item.trashedAt;
     if (trashedAt == null) return null;
-    final elapsed = DateTime.now().millisecondsSinceEpoch - trashedAt;
+    final elapsed = appNow().millisecondsSinceEpoch - trashedAt;
     final remaining = cycleDays! - (elapsed / 86400000).floor();
     if (remaining <= 0) return '待清除';
     return '$remaining 天后清除';

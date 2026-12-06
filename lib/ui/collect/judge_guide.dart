@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
 import '../tokens.dart';
@@ -146,13 +147,13 @@ class _GuideFlowState extends State<GuideFlow> {
 
   /// 当天 09:00 惯例沿详情页「设为今天」约定（detail_pane）。
   int _dayAt9(int addDays) {
-    final n = DateTime.now();
+    final n = appNow();
     return DateTime(n.year, n.month, n.day + addDays, 9).millisecondsSinceEpoch;
   }
 
   /// 下周一 09:00（07-延迟执行 快捷日期第三项）。
   int _nextMondayAt9() {
-    final n = DateTime.now();
+    final n = appNow();
     final add = (DateTime.monday - n.weekday) % 7;
     return _dayAt9(add == 0 ? 7 : add);
   }

@@ -12,11 +12,14 @@ import 'golden_support.dart';
 /// 回收站页浅色 golden，对照 design/pages/08-回收站 基础页（内容区 1196x860）：
 /// 门控说明 + 待清除列表（N 天后清除 chip，≤7 天红）+ 恢复。
 /// 清空确认与空态随 PR12 复核补齐。
+/// 时钟注入 useGoldenClock：「N 天后清除」的倒计时锚定 goldenNow（基线
+/// 生成日），不随运行日、运行时刻变化（运行时刻早于种子 09:00 时倒计时会多 1）。
 void main() {
   testWidgets('回收站页 · 浅色', (tester) async {
+    useGoldenClock(tester);
     final db = AppDatabase.memory();
     final ts = TransitionService(db);
-    final now = DateTime.now();
+    final now = goldenNow;
     int at(int dayOffset, int h, int m) => DateTime(
       now.year,
       now.month,

@@ -14,6 +14,8 @@ import 'golden_support.dart';
 /// 布局同浅色、色板反转）。数据按设计稿造同构的 8 条：
 /// 今天 3（含说明 / 项目 / 循环 / 时间 chip）、明天 1、以后 2、等待中 2。
 /// 多选 / 空态等变体不再单独出图（shared_components 已覆盖状态组件）。
+/// 时钟注入 useGoldenClock：数据与页面渲染都锚定 goldenNow（基线生成日），
+/// 「今天 · M月d日 周X」等日期文案不再随运行日变化。
 void main() {
   Future<void> seed(AppDatabase db) async {
     final tags = TagService(db);
@@ -23,7 +25,7 @@ void main() {
     final home = await tags.createTag(name: '在家中');
     final project = await db.createItem(kind: Kind.project, title: '装修书房');
 
-    final now = DateTime.now();
+    final now = goldenNow;
     final today = DateTime(now.year, now.month, now.day);
     DateTime at(int dayOffset, int h, int m) =>
         DateTime(today.year, today.month, today.day + dayOffset, h, m);
@@ -97,6 +99,7 @@ void main() {
   }
 
   Future<void> shoot(WidgetTester tester, bool dark) async {
+    useGoldenClock(tester);
     final db = AppDatabase.memory();
     await seed(db);
     tester.view.physicalSize = const Size(1440, 900);

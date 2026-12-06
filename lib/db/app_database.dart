@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:uuid/uuid.dart';
 
+import '../domain/app_clock.dart';
 import '../domain/enums.dart';
 import '../domain/hlc.dart';
 import 'tables.dart';
@@ -71,7 +72,7 @@ class AppDatabase extends _$AppDatabase {
   Future<void> ensureReady() =>
       _ready ??= customSelect('SELECT 1').get().then((_) {});
 
-  int _nowMillis() => DateTime.now().millisecondsSinceEpoch;
+  int _nowMillis() => appNow().millisecondsSinceEpoch;
 
   /// 收集落库：标题必填，note 可选。id/hlc/updatedAt 在此单点打标。
   Future<TaskItem> captureInboxItem({

@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
@@ -114,7 +115,7 @@ class _ActionsPageState extends State<ActionsPage> {
     );
     _listen(widget.db.watchWaiting(), (list) => _waiting = list);
     _listen(widget.db.watchActions(), (list) => _actionsCount = list.length);
-    final today = DateTime.now();
+    final today = appNow();
     _listen(
       widget.db.watchActionsSettledToday(
         settledSince: _dayStart(today),
@@ -362,7 +363,7 @@ class _ActionsPageState extends State<ActionsPage> {
   }
 
   Future<void> _batchSchedule() async {
-    final now = DateTime.now();
+    final now = appNow();
     final today = DateTime(now.year, now.month, now.day, 9);
     final picked = await pickOption<String>(
       context,
@@ -911,7 +912,7 @@ class _ActionsPageState extends State<ActionsPage> {
   }
 
   Widget _listView(List<TaskItem> items, List<TaskItem> waiting) {
-    final now = DateTime.now();
+    final now = appNow();
     final today = DateTime(now.year, now.month, now.day);
     final tomorrow = today.add(const Duration(days: 1));
     final todayItems = <TaskItem>[];

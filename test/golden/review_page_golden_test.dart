@@ -13,11 +13,14 @@ import 'golden_support.dart';
 /// 周期行、全部盒子/自定义分段、完成回顾按钮、四节翻阅（今日行动 / 等待中 /
 /// 项目进度 / 未来可能会 · 一键升级）。
 /// 完成页与无内容页随 PR12 复核补齐；自定义范围为占位（review.md）。
+/// 时钟注入 useGoldenClock：种子数据的「今天 / 已等 N 天」锚定 goldenNow，
+/// 不随运行日变化。
 void main() {
   testWidgets('回顾页 · 浅色', (tester) async {
+    useGoldenClock(tester);
     final db = AppDatabase.memory();
     final ts = TransitionService(db);
-    final now = DateTime.now();
+    final now = goldenNow;
     int at(int dayOffset, int h, int m) => DateTime(
       now.year,
       now.month,

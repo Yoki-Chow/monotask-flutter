@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/transition.dart';
 import '../shared/controls.dart';
@@ -361,7 +362,7 @@ class _ArchivePageState extends State<ArchivePage> {
   /// 归档统计（11 p00 1232,208）：本月 / 上月 / 全部。
   Widget _statsCard(ShadThemeData theme, List<TaskItem> all) {
     final colors = theme.colorScheme;
-    final now = DateTime.now();
+    final now = appNow();
     int inMonth(int monthsAgo) {
       final start = DateTime(now.year, now.month - monthsAgo);
       final end = DateTime(now.year, now.month - monthsAgo + 1);
