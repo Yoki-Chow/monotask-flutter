@@ -160,7 +160,8 @@ class _ProjectsPageState extends State<ProjectsPage> {
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
     final layout = ShellScope.maybeOf(context)?.layout ?? ShellLayout.wide;
-    if (layout != ShellLayout.wide && _selectedID != null) {
+    // UI-PRJ-10：minimal（≤900）详情整页替换列表；compact（901–1200）保持双栏。
+    if (layout == ShellLayout.minimal && _selectedID != null) {
       return _detailFullPage(layout);
     }
     return Padding(

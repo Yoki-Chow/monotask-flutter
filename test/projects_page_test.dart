@@ -38,8 +38,8 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpApp(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(1440, 900);
+  Future<void> pumpApp(WidgetTester tester, {Size size = const Size(1440, 900)}) async {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
@@ -267,6 +267,37 @@ void main() {
     expect(archived!.status, Status.archived);
     expect(find.byKey(const Key('state-empty')), findsOneWidget,
         reason: '唯一项目归档后列表空');
+    await closeDb(tester);
+  });
+
+  testWidgets('UI-PRJ-10：minimal（≤900）详情整页替换列表（返回项目 + 新建项目）；compact（1024）仍是双栏', (tester) async {
+    final p = await seedProject('装修书房', updatedAt: at(0, 10, 0));
+    await seedChild(p.id, '确定书桌位置与尺寸', updatedAt: at(-1, 9, 0));
+
+    // minimal：列表仍在，点项目行 → 整页详情替换列表。
+    await pumpApp(tester, size: const Size(800, 560));
+    await go(tester, '项目');
+    await settle(tester);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const Key('projectList')),
+        matching: find.text('装修书房'),
+      ),
+    );
+    await settle(tester);
+    await settle(tester);
+    expect(find.byKey(const Key('backToProjects')), findsOneWidget);
+    expect(find.byKey(const Key('newProject')), findsOneWidget);
+    expect(find.byKey(const Key('projectList')), findsNothing);
+    expect(find.byKey(const Key('projectDetail')), findsOneWidget);
+    expect(find.text('装修书房'), findsOneWidget);
+
+    // compact（901–1200）：双栏（列表 + 子行动卡），无整页详情。
+    tester.view.physicalSize = const Size(1024, 700);
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('projectList')), findsOneWidget);
+    expect(find.byKey(const Key('backToProjects')), findsNothing);
+    expect(find.byKey(const Key('projectDetail')), findsOneWidget);
     await closeDb(tester);
   });
 }
