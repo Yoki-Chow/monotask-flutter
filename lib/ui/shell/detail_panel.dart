@@ -109,18 +109,23 @@ class _DetailPanelState extends State<DetailPanel> {
                                 children: [
                                   Align(
                                     alignment: Alignment.centerRight,
-                                    child: ShadIconButton.ghost(
+                                    // UI-SHELL-6/13：右上文字键「关闭」（Q10 从
+                                    // x 图标键改来，避免与窗口关闭键同图标误触），
+                                    // 字 mutedForeground 与原图标同色。
+                                    child: ShadButton.ghost(
                                       key: const Key('detail-panel-close'),
-                                      width: 28,
                                       height: 28,
-                                      padding: EdgeInsets.zero,
-                                      icon: Icon(
-                                        LucideIcons.x,
-                                        size: 14,
-                                        color:
-                                            theme.colorScheme.mutedForeground,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
                                       ),
                                       onPressed: widget.onClose,
+                                      child: Text(
+                                        '关闭',
+                                        style: theme.textTheme.small.copyWith(
+                                          color:
+                                              theme.colorScheme.mutedForeground,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                   Expanded(

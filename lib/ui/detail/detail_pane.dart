@@ -426,7 +426,8 @@ class _DetailPaneState extends State<DetailPane> {
                     item.scheduledAt == null ? '设为今天' : '清除日程',
                   ),
                 ),
-              ShadButton.ghost(
+              // UI-SHELL-16：回炉到收件箱 secondary（Q10 从 ghost 改来，按钮样式统一）。
+              ShadButton.secondary(
                 onPressed: () => _run(() => _ts.toInbox(item.id)),
                 child: const Text('回炉到收件箱'),
               ),
@@ -449,7 +450,8 @@ class _DetailPaneState extends State<DetailPane> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              ShadButton(
+              // UI-SHELL-16：已完成条目的「归档」secondary（Q10 从 primary 改来）。
+              ShadButton.secondary(
                 onPressed: () => _run(() => _ts.archive(item.id)),
                 child: const Text('归档'),
               ),

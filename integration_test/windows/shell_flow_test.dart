@@ -8,18 +8,19 @@
 // 滚动区外、标签组单独折叠；状态不跨重启；Q4，2026-12-08 落地）、
 // UI-SHELL-9（Q7：同步状态按钮：绿点 +「仅本地」、悬停手型、点击无动作）。
 // UI-SHELL-6 拖宽段与 UI-SHELL-16/17 内容排列 / 底部操作区（Q8，2026-12-08 落地）。
-// 详情面板文字键「关闭」与按钮变体（Q10）不在本文件，随对应工作包落地。
+// UI-SHELL-6/13 右上文字键「关闭」与 UI-SHELL-16 按钮变体（Q10，2026-12-08 落地）。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
 // 注意：「UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠…」与「…内容区上限…」两条按
 // 文件顺序共享隔离库（前一条造 8 标签 + 8 清单视图），单独跑后一条会因缺前置数据失败；
 // 其余测试不依赖前置数据。
-import 'package:flutter/material.dart' show Tooltip;
+import 'package:flutter/material.dart' show Icon, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/domain/enums.dart' show Kind;
 import 'package:monotask/ui/tokens.dart';
-import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
+import 'package:shadcn_ui/shadcn_ui.dart'
+    show ShadButton, ShadButtonVariant, ShadTheme;
 
 import 'harness.dart';
 
@@ -66,6 +67,22 @@ void main() {
     expect(rows, hasLength(1), reason: '种子唯一性：$title');
     return rows.single.id;
   }
+
+  /// 详情面板内按文案定位操作按钮并读变体（UI-SHELL-16）。
+  ShadButtonVariant actionVariant(WidgetTester tester, String label) =>
+      tester
+          .widget<ShadButton>(
+            find
+                .ancestor(
+                  of: find.descendant(
+                    of: find.byKey(const Key('detail-panel')),
+                    matching: find.text(label),
+                  ),
+                  matching: find.byType(ShadButton),
+                )
+                .first,
+          )
+          .variant;
 
   /// 经设置页「标签管理」造一个独立标签（用户路径），返回 tagId。
   Future<String> createTagViaSettings(WidgetTester tester, String name) async {
@@ -1088,5 +1105,179 @@ void main() {
       reason: '点击不写库（sync_log 行数不变）',
     );
     await shot(tester, 'shell-10-sync-status-button');
+  });
+
+  testWidgets('UI-SHELL-6 + UI-SHELL-13：右上文字键「关闭」收起详情面板，Esc 照旧可用', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    await tapAndWait(tester, inList('inboxList', '给妈妈挑生日礼物'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+
+    // 右上是文字键「关闭」，不再是与窗口关闭键同图的 x 图标。
+    final closeKey = find.byKey(const Key('detail-panel-close'));
+    expect(closeKey, findsOneWidget);
+    expect(
+      find.descendant(of: closeKey, matching: find.text('关闭')),
+      findsOneWidget,
+      reason: 'UI-SHELL-6 右上文字键「关闭」（UI-SHELL-13 文案）',
+    );
+    expect(
+      find.descendant(of: closeKey, matching: find.byType(Icon)),
+      findsNothing,
+      reason: '关闭键不再用 x 图标',
+    );
+    await shot(tester, 'shell-11-detail-text-close');
+
+    // 点文字键收起。
+    await tapAndWait(tester, closeKey);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '点「关闭」收起详情面板',
+    );
+
+    // 重开后 Esc 照旧可用。
+    await tapAndWait(tester, inList('inboxList', '给妈妈挑生日礼物'));
+    await tester.pump(const Duration(milliseconds: 250));
+    await refocusShell(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(
+      find.byKey(const Key('detail-panel')),
+      findsNothing,
+      reason: 'Esc 照旧收起详情面板',
+    );
+  });
+
+  testWidgets('UI-SHELL-16：各类条目详情的按钮变体：完成 primary、回炉到收件箱/归档/升级为行动/恢复原路 secondary、清除日程 outline、移到回收站 destructive', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 归档方式切「手动归档」：完成后条目停在已完成，详情才有「归档」（用户路径）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(
+      tester,
+      find.byKey(const Key('settings-category-reviewArchive')),
+    );
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('select-archiveMode')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('choice-archiveMode-manual')));
+    await settle(tester);
+
+    // ① 活跃行动（回复张老师…，今天 09:00）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    final actionId = await actionIdOf('回复张老师关于家长会的事');
+    await tapAndWait(tester, find.byKey(Key('task-row-$actionId')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actionVariant(tester, '完成'), ShadButtonVariant.primary,
+        reason: 'UI-SHELL-16 完成 primary');
+    expect(actionVariant(tester, '清除日程'), ShadButtonVariant.outline,
+        reason: 'UI-SHELL-16 清除日程 outline');
+    expect(actionVariant(tester, '回炉到收件箱'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 回炉到收件箱 secondary（Q10 从 ghost 改来）');
+    expect(
+      tester.widget<ShadButton>(find.byKey(const Key('detailDelete'))).variant,
+      ShadButtonVariant.destructive,
+      reason: 'UI-SHELL-16 移到回收站 destructive（红底白字）',
+    );
+    await shot(tester, 'shell-12-variants-active-action');
+
+    // ② 完成它（手动归档停在已完成）：已完成条目「归档」secondary。
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('完成'),
+      ),
+    );
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('归档'),
+      ),
+      reason: '完成后详情停在已完成态，出现「归档」',
+    );
+    expect(actionVariant(tester, '归档'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 已完成条目归档 secondary（Q10 从 primary 改来）');
+    await shot(tester, 'shell-13-variants-completed');
+
+    // ③ 循环实例：完成种子循环行动「每周复盘」（今天+3，循环 7 天），
+    // 旧实例直达 archived 并派生后继（TransitionService.complete）。
+    final reviewId = await actionIdOf('每周复盘');
+    await tapAndWait(tester, find.byKey(Key('task-row-$reviewId')));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('完成'),
+      ),
+    );
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('恢复原路'),
+      ),
+      reason: '循环旧实例完成即归档，详情出现「恢复原路」',
+    );
+    expect(actionVariant(tester, '恢复原路'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 恢复原路 secondary（循环旧实例）');
+    await shot(tester, 'shell-14-variants-recurring-instance');
+
+    // ④ 活跃项目：归档（detailArchiveProject）与回炉都是 secondary。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-1')));
+    await settle(tester);
+    final db = await openDb();
+    final projectRows = await db.searchItems('换新笔记本电脑');
+    await db.close();
+    expect(projectRows, hasLength(1), reason: '种子唯一性：换新笔记本电脑');
+    await tapAndWait(tester, find.byKey(Key('project-row-${projectRows.single.id}')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(
+      tester
+          .widget<ShadButton>(
+            find.byKey(const Key('detailArchiveProject')),
+          )
+          .variant,
+      ShadButtonVariant.secondary,
+      reason: 'UI-SHELL-16 活跃项目归档 secondary',
+    );
+    expect(actionVariant(tester, '回炉到收件箱'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 项目详情回炉到收件箱 secondary');
+    await shot(tester, 'shell-15-variants-project');
+
+    // ⑤ 未来可能会：升级为行动与回炉都是 secondary。
+    await tapAndWait(tester, find.byKey(const Key('nav-someday')));
+    await settle(tester);
+    await tapAndWait(tester, inList('somedayList', '学吉他'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actionVariant(tester, '升级为行动'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 升级为行动 secondary');
+    expect(actionVariant(tester, '回炉到收件箱'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 未来可能会详情回炉到收件箱 secondary');
+    await shot(tester, 'shell-16-variants-someday');
+
+    // ⑥ 参考资料：回炉 secondary。
+    await tapAndWait(tester, find.byKey(const Key('nav-reference')));
+    await settle(tester);
+    await tapAndWait(tester, inList('referenceList', '证件扫描件存档'));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(actionVariant(tester, '回炉到收件箱'), ShadButtonVariant.secondary,
+        reason: 'UI-SHELL-16 参考资料详情回炉到收件箱 secondary');
+    await shot(tester, 'shell-17-variants-reference');
+
+    // 「恢复」（回收站条目详情）不在本测试：回收站条目行 onOpen 为空
+    //（trash_page.dart），搜索范围也不含垃圾箱，回收站条目的详情面板
+    // 在现源码没有用户路径可达；源码已按 secondary 实现（detail_pane.dart
+    // Status.trashed 分支），取证缺口记在地图与 PR。
   });
 }
