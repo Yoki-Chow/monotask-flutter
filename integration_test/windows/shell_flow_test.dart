@@ -1,12 +1,17 @@
-// Windows 桌面端壳层取证（shell_flow_test 首次落地，Q1 侧栏「沉淀」分区改版）。
+﻿// Windows 桌面端壳层取证（shell_flow_test 首次落地，Q1 侧栏「沉淀」分区改版；
+// Q4 追加分区折叠与 5 行上限）。
 // 覆盖判据：UI-SHELL-2（侧栏结构与底部两行）、UI-SHELL-3（一级项高 38 节距 42）、
 // UI-SHELL-4（折叠态：分区隐藏、五项图标块、Tooltip）、UI-SHELL-5（高亮随路由）、
 // UI-SHELL-10（12 路由；一级项清栈，沉淀五项与设置 push/back）、UI-SHELL-13（侧栏文案）、
 // AC-BOX-1（沉淀分区前四项计数与页面条数一致）、
-// UI-SHELL-6 路由切换收起段（Q5：侧栏导航、清单视图与标签入口、页内页面进入与返回）。
-// 分区折叠与 5 行上限（UI-SHELL-18，Q4）、同步按钮语义（UI-SHELL-9，Q7）、
-// 详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）不在本文件，分别随对应工作包落地。
+// UI-SHELL-6 路由切换收起段（Q5：侧栏导航、清单视图与标签入口、页内页面进入与返回）、
+// UI-SHELL-18 + UI-FLT-2 + UI-FLT-3（分区折叠、内容区 5 行上限、「等待中」固定在
+// 滚动区外、标签组单独折叠；状态不跨重启）。
+// 同步按钮语义（UI-SHELL-9，Q7）、详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）
+// 不在本文件，分别随对应工作包落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
+// 注意：最后两条测试按文件顺序共享隔离库（倒数第二条造 8 标签 + 8 清单视图），
+// 单独跑最后一条会因缺前置数据失败。
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -590,5 +595,223 @@ void main() {
       reason: 'page-back 返回收起详情面板',
     );
     await shot(tester, 'shell-06-detail-closes-inpage');
+  });
+
+  /// 在设置页（已进入）造一个标签 / 组 / 子标签（用户路径，
+  /// 地图 tags.md「新建组、子标签、独立标签」）。调用方保持在设置页内连续调用，
+  /// 不要每次重新进设置（push 会叠栈，settingsScroll 会出现多份）。
+  Future<void> createTagOnSettings(
+    WidgetTester tester, {
+    String? childOf,
+    bool group = false,
+    required String name,
+  }) async {
+    final key = group
+        ? 'newTagGroup'
+        : (childOf != null ? 'addChildTag-$childOf' : 'newTag');
+    await tester.scrollUntilVisible(
+      find.byKey(Key(key)),
+      250,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('settingsScroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tapAndWait(tester, find.byKey(Key(key)));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('promptInput')), name);
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('promptConfirm')));
+    await settle(tester);
+  }
+
+  /// 二开隔离库按名取标签 id。
+  Future<String> tagIdOf(String name) async {
+    final db = await openDb();
+    final id = (await db.allTags()).firstWhere((t) => t.name == name).id;
+    await db.close();
+    return id;
+  }
+
+  /// 滚内层分区滚动区（实机探针 2026-12-08：对内层 Scrollable 直接 drag
+  /// 会滚内层、外层侧栏 ListView 不动；滚轮指针信号在实机 harness 里不生效）。
+  Future<void> innerScroll(
+    WidgetTester tester,
+    Finder innerScrollable,
+    double dy,
+  ) async {
+    await tester.drag(innerScrollable, Offset(0, dy));
+    await settle(tester);
+    await settle(tester);
+  }
+  testWidgets('UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠：点分区标题收起只剩标题、下方分区上移，再点恢复，重启后恢复展开', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 前置（用户路径）：标签 8 行（组「工作」+ 6 个子标签 + 独立「在最后」，
+    // 按名排序排在最后一行的位置）与清单视图 8 个，供本测试与下一条上限测试用。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
+    await settle(tester);
+    await createTagOnSettings(tester, group: true, name: '工作');
+    final groupId = await tagIdOf('工作');
+    for (var i = 1; i <= 6; i++) {
+      await createTagOnSettings(tester, childOf: groupId, name: 'c$i');
+    }
+    await createTagOnSettings(tester, name: '在最后');
+
+    // 清单视图：行动页连续保存 8 个（无标签条件，名字区分）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    for (var i = 1; i <= 8; i++) {
+      await tapAndWait(tester, find.byKey(const Key('outline-action-saveView')));
+      await settle(tester);
+      await tester.enterText(find.byKey(const Key('saveView-input')), '视图$i');
+      await tester.pump();
+      await tapAndWait(tester, find.byKey(const Key('saveView-confirm')));
+      await settle(tester);
+    }
+
+    // 前置可观察：三个分区标题折叠按钮在，内置「等待中」在分区里。
+    for (final key in [
+      'sidebar-section-savedViews',
+      'sidebar-section-boxes',
+      'sidebar-section-tags',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget, reason: '分区标题折叠按钮 $key');
+    }
+    expect(find.byKey(const Key('saved-view-waiting')), findsOneWidget);
+    final tagsCaptionBefore = tester.getRect(find.text('标签 · 两级分组'));
+
+    // 收起清单视图：内置项与滚动区消失，只剩标题。
+    await tapAndWait(tester, find.byKey(const Key('sidebar-section-savedViews')));
+    await settle(tester);
+    expect(find.byKey(const Key('saved-view-waiting')), findsNothing,
+        reason: '收起后清单视图分区只剩标题');
+    expect(find.byKey(const Key('sidebar-scroll-savedViews')), findsNothing);
+    // 收起沉淀：五项消失。
+    await tapAndWait(tester, find.byKey(const Key('sidebar-section-boxes')));
+    await settle(tester);
+    expect(find.byKey(const Key('nav-someday')), findsNothing);
+    // 收起标签：标签行消失。
+    await tapAndWait(tester, find.byKey(const Key('sidebar-section-tags')));
+    await settle(tester);
+    expect(find.byKey(Key('sidebar-tag-$groupId')), findsNothing);
+    // 三个标题仍在；收起后下方分区上移。
+    for (final caption in ['清单视图', '沉淀', '标签 · 两级分组']) {
+      expect(find.text(caption), findsOneWidget, reason: '收起后只剩标题「$caption」');
+    }
+    final tagsCaptionAfter = tester.getRect(find.text('标签 · 两级分组'));
+    expect(tagsCaptionAfter.top, lessThan(tagsCaptionBefore.top),
+        reason: '收起后标题下方的分区上移');
+    await shot(tester, 'shell-07-sections-collapsed');
+
+    // 再点恢复：项都回来。
+    for (final key in [
+      'sidebar-section-savedViews',
+      'sidebar-section-boxes',
+      'sidebar-section-tags',
+    ]) {
+      await tapAndWait(tester, find.byKey(Key(key)));
+    }
+    await settle(tester);
+    expect(find.byKey(const Key('saved-view-waiting')), findsOneWidget);
+    expect(find.byKey(const Key('nav-someday')), findsOneWidget);
+    expect(find.byKey(Key('sidebar-tag-$groupId')), findsOneWidget);
+
+    // 重启（同隔离库再跑一遍 main）：折叠状态只在本次运行内保持，重启恢复展开。
+    await launchApp(tester);
+    await settle(tester);
+    expect(find.byKey(const Key('saved-view-waiting')), findsOneWidget,
+        reason: '重启后分区恢复展开');
+    expect(find.byKey(const Key('sidebar-scroll-savedViews')), findsOneWidget);
+    await shot(tester, 'shell-08-sections-expanded-after-restart');
+  });
+
+  testWidgets('UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：内容区上限：清单视图与标签滚动区 ≤160 能滚到最后、「等待中」固定在滚动区外，标签组可单独折叠', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await settle(tester);
+
+    // 清单视图分区：滚动区高度 ≤ 160（5 行）；「等待中」在滚动区外。
+    final savedScroll = find.byKey(const Key('sidebar-scroll-savedViews'));
+    expect(savedScroll, findsOneWidget);
+    final savedViewport = tester.getRect(savedScroll);
+    expect(
+      savedViewport.height,
+      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
+      reason: '内容区最高 5 行（160，AppTokens.sidebarSectionMaxHeight）',
+    );
+    expect(
+      find.descendant(
+        of: savedScroll,
+        matching: find.byKey(const Key('saved-view-waiting')),
+      ),
+      findsNothing,
+      reason: '「等待中」固定在滚动区外',
+    );
+    final waitingBefore = tester.getRect(find.byKey(const Key('saved-view-waiting')));
+    // 最后一个视图在视口外：shrinkWrap ListView 懒构建，视口外的行不挂树。
+    expect(find.text('视图8'), findsNothing, reason: '最后一个视图在滚动区视口外');
+    await innerScroll(
+      tester,
+      find.descendant(of: savedScroll, matching: find.byType(Scrollable)).first,
+      -400,
+    );
+    expect(
+      tester.getTopLeft(find.text('视图8')).dy,
+      lessThan(savedViewport.bottom),
+      reason: '分区内滚动后能滚到最后一个视图',
+    );
+    expect(
+      tester.getRect(find.byKey(const Key('saved-view-waiting'))),
+      waitingBefore,
+      reason: '分区内滚动不动「等待中」（固定在滚动区外）',
+    );
+
+    // 标签分区：滚动区高度 ≤ 160；组可单独折叠，组行本身仍是筛选入口。
+    final tagsScroll = find.byKey(const Key('sidebar-scroll-tags'));
+    expect(
+      tester.getRect(tagsScroll).height,
+      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
+    );
+    final groupId = await tagIdOf('工作');
+    final childId = await tagIdOf('c1');
+    expect(find.byKey(Key('sidebar-tag-$childId')), findsOneWidget,
+        reason: '标签滚动区在顶部：子标签可见');
+    await tapAndWait(tester, find.byKey(Key('sidebar-tag-toggle-$groupId')));
+    await settle(tester);
+    expect(find.byKey(Key('sidebar-tag-$childId')), findsNothing,
+        reason: '组收起后子标签隐藏');
+    expect(find.byKey(Key('sidebar-tag-$groupId')), findsOneWidget,
+        reason: '组行仍在');
+    await tapAndWait(tester, find.byKey(Key('sidebar-tag-$groupId')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    expect(find.text('标签 ×1'), findsOneWidget, reason: '点组行仍进行动对应筛选（UX-FLT-2）');
+    await tapAndWait(tester, find.byKey(Key('sidebar-tag-toggle-$groupId')));
+    await settle(tester);
+    expect(find.byKey(Key('sidebar-tag-$childId')), findsOneWidget,
+        reason: '再点恢复子标签');
+    // 标签滚动区滚到最后一行（显示顺序：组、c1..c6、#在家中、#在最后）。
+    await innerScroll(
+      tester,
+      find.descendant(of: tagsScroll, matching: find.byType(Scrollable)).first,
+      -400,
+    );
+    await settle(tester);
+    expect(
+      tester.getTopLeft(find.text('#在最后')).dy,
+      lessThan(tester.getRect(tagsScroll).bottom),
+      reason: '标签分区能滚到最后一个',
+    );
+    await shot(tester, 'shell-09-section-scroll-limit');
   });
 }

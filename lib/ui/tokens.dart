@@ -49,6 +49,8 @@ abstract final class AppTokens {
   /// 二级项高 / 节距：88,300 140x32，300→334。
   static const double sidebarSubItemHeight = 32;
   static const double sidebarSubItemPitch = 34;
+  /// 分区内容区滚动上限：5 行（UI-SHELL-18，docs/ui/windows/shell.md）。
+  static const double sidebarSectionMaxHeight = 160;
   /// 窗口控制键：1384,42 32x28，三键紧贴窗口右缘（命中区拉满标题栏高）。
   static const double windowButtonWidth = 32;
   static const double windowButtonHeight = 28;

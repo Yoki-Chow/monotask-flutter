@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -6,15 +7,18 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
+import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/shell/saved_views.dart';
 import 'package:monotask/ui/shell/shell_scope.dart';
 import 'package:monotask/ui/tokens.dart';
 
 /// 壳层回归（design/pages/01-行动 页 + 行动-折叠边栏 + 14-响应式）：
 /// - 标题栏 40 高占满窗口宽，logo + Mono Task，窗口三键 32 宽贴右缘；
-/// - 侧栏 244 展开 / 64 折叠，四个主项带计数、设置在底部、标签两级分组；
+/// - 侧栏 244 展开 / 64 折叠，三个主项带计数、设置在底部、标签两级分组；
 /// - 路由：侧栏入口 enter，Ctrl+F 进搜索，Esc 退一级；
-/// - 详情面板 240 按需出现，Esc 收起；≤1200 自动折叠且不显示详情。
+/// - 详情面板 240 按需出现，Esc 收起；≤1200 自动折叠且不显示详情；
+/// - UI-SHELL-18：分区折叠按钮、内容区 5 行上限、折叠状态不跨重启。
 void main() {
   late AppDatabase db;
 
@@ -415,6 +419,69 @@ void main() {
       reason: 'C2 收件箱行 button 角色',
     );
     handle.dispose();
+    await finish(tester);
+  });
+
+  testWidgets('UI-SHELL-18：分区折叠与 5 行上限：预置库滚动区 ≤160 滚到最后、组折叠收子标签、重启后折叠复位', (tester) async {
+    // 预置库（主机侧前置直写，非用户路径）：1 组 + 6 子标签 + 1 独立标签、
+    // 8 个清单视图。实机的用户路径取证见 integration_test/windows/shell_flow_test.dart。
+    final group = await TagService(db).createTag(name: '工作', isGroup: true);
+    for (var i = 1; i <= 6; i++) {
+      await TagService(db).createTag(name: 'c$i', parentID: group.id);
+    }
+    await TagService(db).createTag(name: '在家中');
+    await db.metaSet(
+      SavedViewsStore.metaKey,
+      jsonEncode([
+        for (var i = 1; i <= 8; i++)
+          SavedView(id: 'sv_$i', name: '视图$i').toJson(),
+      ]),
+    );
+    await pumpApp(tester);
+
+    // 清单视图分区滚动区 ≤ 160（5 行），「等待中」在滚动区外。
+    final savedScroll = find.byKey(const Key('sidebar-scroll-savedViews'));
+    expect(
+      tester.getSize(savedScroll).height,
+      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
+      reason: '内容区最高 5 行（160）',
+    );
+    expect(
+      find.descendant(
+        of: savedScroll,
+        matching: find.byKey(const Key('saved-view-waiting')),
+      ),
+      findsNothing,
+      reason: '「等待中」固定在滚动区外',
+    );
+    // 分区内滚动到最后一个视图。
+    await tester.drag(savedScroll, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getTopLeft(find.text('视图8')).dy,
+      lessThan(tester.getRect(savedScroll).bottom),
+      reason: '能滚到最后一个视图',
+    );
+
+    // 标签组折叠箭头收子标签，组行仍在；再点恢复。
+    await tester.tap(find.byKey(Key('sidebar-tag-toggle-${group.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('c1'), findsNothing, reason: '组收起后子标签隐藏');
+    expect(find.text('#工作'), findsOneWidget, reason: '组行仍在');
+    await tester.tap(find.byKey(Key('sidebar-tag-toggle-${group.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('c1'), findsOneWidget, reason: '再点恢复子标签');
+
+    // 分区折叠收起后只剩标题；重新 pumpApp（重启语义）恢复展开，
+    // 折叠状态只在本次运行内保持。
+    await tester.tap(find.byKey(const Key('sidebar-section-savedViews')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('saved-view-waiting')), findsNothing);
+    expect(find.text('清单视图'), findsOneWidget, reason: '收起后只剩标题');
+    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpApp(tester);
+    expect(find.byKey(const Key('saved-view-waiting')), findsOneWidget,
+        reason: '重启后分区恢复展开');
     await finish(tester);
   });
 }
