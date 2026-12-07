@@ -131,9 +131,11 @@ void main() {
     expect(find.textContaining('装修书房'), findsOneWidget, reason: '项目进度节');
     expect(find.text('学一遍 Figma 组件进阶用法'), findsOneWidget);
 
-    // 翻阅四节（点节头计进度）
+    // 翻阅四节（点节头计进度）。限定在回顾页路由内：侧栏清单视图分区
+    // （UI-FLT-2，P12 起）也有「等待中」文案，不限定会命中两处。
+    final reviewRoute = find.byKey(const Key('route-review'));
     for (final title in ['今日行动', '等待中', '项目进度', '未来可能会 · 一键升级']) {
-      await tester.tap(find.text(title));
+      await tester.tap(find.descendant(of: reviewRoute, matching: find.text(title)));
       await tester.pump();
     }
     expect(find.text('本次已翻阅 4 / 4 节'), findsOneWidget);

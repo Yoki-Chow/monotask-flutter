@@ -109,7 +109,15 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('标签 · 两级分组'), findsOneWidget);
-    expect(find.text('清单视图'), findsNothing, reason: '无清单视图时整个分区隐藏');
+    // UI-FLT-7 / UI-SHELL-2：清单视图分区常显，无保存视图时只有内置「等待中」一项。
+    expect(find.text('清单视图'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.byKey(const Key('saved-view-waiting')),
+      ),
+      findsOneWidget,
+    );
 
     final settings = tester.getRect(find.byKey(const Key('nav-item-4')));
     expect(settings.bottom, lessThanOrEqualTo(900 - 16));

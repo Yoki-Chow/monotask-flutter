@@ -1,9 +1,13 @@
 // Windows 桌面端筛选器取证（P12 剩余规格缺口工作包）。
 // 覆盖判据：AC-FLT-5 / UI-FLT-6（「显示已完成」开启出「已完成」组，completed 与
 // archived 都进组且按完成时间倒序）、AC-FLT-6（开关与项目子行动列表联动）、
-// AC-FLT-7 / UX-FLT-7 / UI-FLT-5（开关跨重启记忆、行动与项目读同一个值、轨道 38x22）。
-// 其余筛选判据（标签筛选、清单视图）的配方见地图 features/filters.md，尚未落地。
+// AC-FLT-7 / UX-FLT-7 / UI-FLT-5（开关跨重启记忆、行动与项目读同一个值、轨道 38x22）、
+// UX-FLT-5 / UI-FLT-7 / UI-FLT-2 / UI-SHELL-2（侧栏「清单视图」分区常显内置「等待中」）、
+// AC-FLT-2 / UX-FLT-4（清单视图保存范围，切走再切回恢复）、AC-FLT-4（清空等待后内置项计数 0）。
+// 其余筛选判据（标签筛选）的配方见地图 features/filters.md，尚未落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module filters
+import 'dart:convert';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/domain/enums.dart';
@@ -86,6 +90,57 @@ void main() {
     await tapAndWait(tester, find.byKey(const Key('choice-archiveMode-manual')));
     await settle(tester);
   }
+
+  testWidgets('UX-FLT-5 + UI-FLT-7 + UI-FLT-2 + UI-SHELL-2：侧栏「清单视图」分区常显内置「等待中」，无保存视图时只有它，点击切到等待中范围且页面标题仍「行动」', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    // 默认落在收集页：分区常显，新库没有保存视图，分区里只有内置项。
+    expect(find.text('清单视图'), findsOneWidget);
+    final builtIn = find.byKey(const Key('saved-view-waiting'));
+    expect(builtIn, findsOneWidget);
+    expect(
+      find.descendant(of: builtIn, matching: find.text('1')),
+      findsOneWidget,
+      reason: '内置项计数 = 等待中条数（种子 1 条）',
+    );
+
+    // 点击：切到等待中范围，页面停留行动、标题仍「行动」。
+    await tapAndWait(tester, builtIn);
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    expect(
+      tester.widget<Text>(find.byKey(const Key('page-title'))).data,
+      '行动',
+      reason: 'UX-FLT-5 页面停留在行动，标题仍「行动」',
+    );
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    expect(find.byKey(const Key('group-waiting-only')), findsOneWidget);
+    expect(find.byKey(const Key('actionList')), findsNothing);
+    await shot(tester, 'filters-05-sidebar-waiting-view');
+
+    // 内置项当前视图选中态（UI-FLT-2：底 accentSoft、字 accent）。
+    // 选中底画在 _HoverTile 的 Container 上，字色随 selected 切 accent。
+    final colors = routeColors(tester, 'actions');
+    final tile = tester.widget<Container>(
+      find.descendant(of: builtIn, matching: find.byType(Container)).first,
+    );
+    expect(
+      (tile.decoration as BoxDecoration).color,
+      colors.accent,
+      reason: 'UI-FLT-2 当前视图底 accentSoft',
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.descendant(of: builtIn, matching: find.text('等待中')),
+          )
+          .style!
+          .color,
+      colors.primary,
+      reason: 'UI-FLT-2 当前视图字 accent',
+    );
+  });
 
   testWidgets('AC-FLT-5 + UI-FLT-6：显示已完成开启出「已完成」组，completed 与 archived 都进组且按完成时间倒序', (
     tester,
@@ -262,5 +317,85 @@ void main() {
     await goActions(tester);
     expect(switchValue(tester), isFalse, reason: '项目页切的，行动页读到关闭');
     await shot(tester, 'filters-04-switch-off-actions');
+  });
+
+  testWidgets('AC-FLT-2 + UX-FLT-3 + UX-FLT-4：清单视图记录范围，等待范围保存后切走再切回范围恢复', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 经侧栏内置项切到等待范围（UI-FLT-2 入口），保存为清单视图。
+    await tapAndWait(tester, find.byKey(const Key('saved-view-waiting')));
+    await settle(tester);
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('outline-action-saveView')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('saveView-input')), '晨间等待');
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('saveView-confirm')));
+    await settle(tester);
+
+    // 保存后直接落到该视图：范围仍是等待中；库侧 scope = waiting。
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    final db0 = await openDb();
+    final raw = await db0.metaGet('savedViews');
+    await db0.close();
+    final decoded = (jsonDecode(raw!) as List)
+        .map((e) => e as Map<String, Object?>)
+        .toList();
+    final saved = decoded.singleWhere((v) => v['name'] == '晨间等待');
+    expect(saved['scope'], 'waiting', reason: 'AC-FLT-2 视图记录保存时的范围');
+    final viewId = saved['id'] as String;
+
+    // 切走：回行动范围。
+    await tapAndWait(tester, find.byKey(const Key('tab-actions')));
+    await settle(tester);
+    expect(find.byKey(const Key('actionList')), findsOneWidget);
+    expect(find.byKey(const Key('waitingList')), findsNothing);
+
+    // 一键切回：范围恢复为保存时的等待中。
+    await tapAndWait(tester, find.byKey(Key('saved-view-$viewId')));
+    await settle(tester);
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    expect(find.byKey(const Key('actionList')), findsNothing);
+    await shot(tester, 'filters-06-saved-view-scope-restored');
+  });
+
+  testWidgets('AC-FLT-4 + UI-FLT-7：清空等待中后侧栏内置「等待中」项仍在、计数 0', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 在等待范围内多选清空（种子唯一等待条目，进入即全选）。
+    await tapAndWait(tester, find.byKey(const Key('saved-view-waiting')));
+    await settle(tester);
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('batch-delete')));
+    await settle(tester);
+    // 「删除所选」先出确认对话框（UI-SHELL-15）。
+    await tapAndWait(tester, find.byKey(const Key('batchDeleteConfirm-confirm')));
+    await settle(tester);
+
+    // 内置项仍在，计数变 0；等待条目已清空（空列表在「今天没有已结清条目」时
+    // 渲染空态而非列表，见地图 UI-FLT-9 Gotchas，以行消失判断）。
+    final builtIn = find.byKey(const Key('saved-view-waiting'));
+    expect(builtIn, findsOneWidget, reason: 'AC-FLT-4 清空后「等待中」视图仍存在');
+    await waitFor(
+      tester,
+      find.descendant(of: builtIn, matching: find.text('0')),
+      reason: 'UI-FLT-7 计数 0',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('route-actions')),
+        matching: find.text('等装修队回报价单'),
+      ),
+      findsNothing,
+    );
+    await shot(tester, 'filters-07-waiting-empty-count-0');
   });
 }

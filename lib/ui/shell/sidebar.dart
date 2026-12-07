@@ -103,33 +103,55 @@ class Sidebar extends StatelessWidget {
                           onTap: () => router.enter(dest.route),
                         ),
                       ),
+                    // 清单视图分区（UI-FLT-2 / UI-SHELL-2 / UI-FLT-7）：内置
+                    // 「等待中」常显（计数 = 等待中条数，清空后仍在计数 0），
+                    // 用户保存的视图排在其后；分区不随保存视图数隐藏。
                     AnimatedBuilder(
                       animation: savedViews,
-                      builder: (context, _) => savedViews.views.isEmpty
-                          ? const SizedBox.shrink()
-                          : _Section(
-                              collapsed: !wide,
-                              caption: '清单视图',
-                              children: [
-                                for (final view in savedViews.views)
-                                  _SidebarItem(
-                                    key: Key('saved-view-${view.id}'),
-                                    icon: LucideIcons.list,
-                                    label: view.name,
-                                    sub: true,
-                                    selected:
-                                        router.current == AppRoute.actions &&
-                                        router.arg is SavedViewArg &&
-                                        (router.arg as SavedViewArg).viewID ==
-                                            view.id,
-                                    collapsed: !wide,
-                                    onTap: () => router.enter(
-                                      AppRoute.actions,
-                                      arg: SavedViewArg(view.id),
-                                    ),
-                                  ),
-                              ],
+                      builder: (context, _) => _Section(
+                        collapsed: !wide,
+                        caption: '清单视图',
+                        children: [
+                          _SidebarItem(
+                            key: const Key('saved-view-waiting'),
+                            icon: LucideIcons.hourglass,
+                            label: '等待中',
+                            sub: true,
+                            selected:
+                                router.current == AppRoute.actions &&
+                                router.arg is WaitingViewArg,
+                            collapsed: !wide,
+                            count: _CountText(
+                              stream: db.watchWaiting(),
+                              accent:
+                                  router.current == AppRoute.actions &&
+                                  router.arg is WaitingViewArg,
+                              pill: !wide,
                             ),
+                            onTap: () => router.enter(
+                              AppRoute.actions,
+                              arg: const WaitingViewArg(),
+                            ),
+                          ),
+                          for (final view in savedViews.views)
+                            _SidebarItem(
+                              key: Key('saved-view-${view.id}'),
+                              icon: LucideIcons.list,
+                              label: view.name,
+                              sub: true,
+                              selected:
+                                  router.current == AppRoute.actions &&
+                                  router.arg is SavedViewArg &&
+                                  (router.arg as SavedViewArg).viewID ==
+                                      view.id,
+                              collapsed: !wide,
+                              onTap: () => router.enter(
+                                AppRoute.actions,
+                                arg: SavedViewArg(view.id),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                     StreamBuilder<List<Tag>>(
                       stream: db.watchTags(),

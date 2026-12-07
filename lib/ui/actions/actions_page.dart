@@ -218,17 +218,28 @@ class _ActionsPageState extends State<ActionsPage> {
     );
   }
 
-  /// 按路由参数落筛选：TagFilterArg 直接取标签；SavedViewArg 取视图存的标签条件；
-  /// null 清筛选。解析期间清空列表（骨架），避免先闪一帧未筛选数据。
+  /// 按路由参数落筛选与范围：TagFilterArg 直接取标签；SavedViewArg 取视图存的
+  /// 范围与标签条件；WaitingViewArg 切到内置「等待中」；null 清筛选、范围回行动。
+  /// 解析期间清空列表（骨架），避免先闪一帧未筛选数据。
   Future<void> _applyArg(RouteArg? arg) async {
     final epoch = ++_argEpoch;
     String? id;
-    if (arg is TagFilterArg) id = arg.tagID;
-    if (arg is SavedViewArg) {
+    _Scope argScope = _Scope.actions;
+    if (arg is TagFilterArg) {
+      id = arg.tagID;
+    } else if (arg is WaitingViewArg) {
+      argScope = _Scope.waiting;
+    } else if (arg is SavedViewArg) {
       for (final view in widget.savedViews?.views ?? const <SavedView>[]) {
-        if (view.id == arg.viewID) id = view.tagID;
+        if (view.id == arg.viewID) {
+          id = view.tagID;
+          argScope = view.scope == 'waiting' ? _Scope.waiting : _Scope.actions;
+        }
       }
     }
+    // 范围变化同样到提交点（撤销窗口结束 / 离开行动列表先到者）。
+    if (argScope != _scope) _flushPendingToCommitPoint();
+    _scope = argScope;
     if (id == null) {
       _tagFilterID = null;
       _tagFilterLabel = '';
@@ -337,7 +348,12 @@ class _ActionsPageState extends State<ActionsPage> {
       keyName: 'saveView',
     );
     if (name == null || !mounted) return;
-    final view = await store.add(name, tagID: _tagFilterID);
+    // 视图 = 名字 + 范围 + 标签条件（features/filters.md）。
+    final view = await store.add(
+      name,
+      tagID: _tagFilterID,
+      scope: _scope == _Scope.waiting ? 'waiting' : 'actions',
+    );
     router?.enter(AppRoute.actions, arg: SavedViewArg(view.id));
   }
 

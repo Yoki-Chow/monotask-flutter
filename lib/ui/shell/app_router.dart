@@ -46,6 +46,12 @@ class SavedViewArg extends RouteArg {
   const SavedViewArg(this.viewID);
 }
 
+/// 行动页切到内置清单视图「等待中」（filters.md saved-views：
+/// 内置项常驻且不可删，入口在侧栏「清单视图」分区，UI-FLT-2）。
+class WaitingViewArg extends RouteArg {
+  const WaitingViewArg();
+}
+
 /// 壳层路由栈：enter 落到入口页（栈底重置），push 进流程页，back 退一级。
 class AppRouter extends ChangeNotifier {
   AppRouter({AppRoute initial = AppRoute.collect}) : _stack = [initial];

@@ -5,9 +5,8 @@ import 'package:flutter/foundation.dart';
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 
-/// 清单视图（actions.md saved-views）：一组筛选条件命名保存，一键切回。
-/// 持久化在 meta 表 `savedViews` 键（JSON 数组），PR2 只落侧栏入口，
-/// 「保存为清单视图」按钮与参数恢复随行动页（PR4）接上。
+/// 清单视图（actions.md saved-views）：名字 + 范围 + 标签条件命名保存，一键切回。
+/// 持久化在 meta 表 `savedViews` 键（JSON 数组）。
 class SavedView {
   final String id;
   final String name;
@@ -15,14 +14,29 @@ class SavedView {
   /// 按标签筛选时的标签 id；为空表示不带标签条件。
   final String? tagID;
 
-  const SavedView({required this.id, required this.name, this.tagID});
+  /// 保存时的范围（features/filters.md：视图 = 名字 + 范围 + 标签）：
+  /// 'actions' = 行动，'waiting' = 等待中。旧数据（v1 只存 tagID）按行动兜底。
+  final String scope;
 
-  Map<String, Object?> toJson() => {'id': id, 'name': name, 'tagID': tagID};
+  const SavedView({
+    required this.id,
+    required this.name,
+    this.tagID,
+    this.scope = 'actions',
+  });
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'tagID': tagID,
+    'scope': scope,
+  };
 
   static SavedView fromJson(Map<String, Object?> json) => SavedView(
     id: json['id']! as String,
     name: json['name']! as String,
     tagID: json['tagID'] as String?,
+    scope: json['scope'] as String? ?? 'actions',
   );
 }
 
@@ -45,11 +59,16 @@ class SavedViewsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<SavedView> add(String name, {String? tagID}) async {
+  Future<SavedView> add(
+    String name, {
+    String? tagID,
+    String scope = 'actions',
+  }) async {
     final view = SavedView(
       id: 'sv_${appNow().microsecondsSinceEpoch}',
       name: name,
       tagID: tagID,
+      scope: scope,
     );
     _views = [..._views, view];
     await _persist();
