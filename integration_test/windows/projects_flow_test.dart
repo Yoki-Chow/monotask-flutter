@@ -1,8 +1,9 @@
-// Windows 桌面端项目页取证（P13 流程测试补全工作包）。
+// Windows 桌面端项目页取证。
 // 覆盖判据：AC-PRJ-1 / UX-PRJ-1（项目列表）、UX-PRJ-2（新建项目）、
 // AC-PRJ-2 / UX-PRJ-3 / UX-PRJ-4（选中详情与新增子行动）、AC-PRJ-3 / UX-PRJ-5（改挂项目）、
 // AC-PRJ-4 / UX-PRJ-6 / UI-PRJ-11（降级到收件箱与选中回落）、AC-PRJ-5 / UX-PRJ-8（打标签与筛选）、
-// AC-PRJ-7 的提交后离场与手动归档两段（撤销窗口源码未实现，按 FAIL 取证记在报告）、
+// AC-PRJ-7 / AC-PRJ-8 / UX-PRJ-7 / UI-PRJ-5（子行动完成撤销窗口：自动归档与手动归档）、
+// AC-PRJ-6 / UX-PRJ-9（显示已完成开启时已结清子行动列出与点圈撤销）、
 // UX-PRJ-10 / UI-PRJ-8（页内搜索）。
 // 配方：.trae/skills/verify-monotask-windows/features/projects.md。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module projects
@@ -282,29 +283,68 @@ void main() {
     await shot(tester, 'projects-06-tag-filter');
   });
 
-  testWidgets('AC-PRJ-7 + UX-PRJ-7：完成子行动（自动归档）：立即离场进归档，计数 done 不加', (
+  testWidgets('AC-PRJ-7 + AC-PRJ-8 + UX-PRJ-7 + UI-PRJ-5：完成子行动（自动归档）：乐观完成态计数不变，窗口内点圈撤销丢弃不写库，过窗口提交离场进归档计数加一', (
     tester,
   ) async {
     await launchApp(tester);
     await goProjects(tester);
     final laptopId = await idOf('换新笔记本电脑', Kind.project);
     final promoId = await idOf('等促销下单', Kind.action);
+    final colors = routeColors(tester, 'projects');
+
+    Color titleColor(String title) => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('projectChildren')),
+            matching: find.text(title),
+          ),
+        )
+        .style!
+        .color!;
 
     await tapAndWait(tester, find.byKey(Key('project-row-$laptopId')));
     await settle(tester);
     await tester.ensureVisible(find.byKey(Key('complete-child-$promoId')));
     await tester.pump(const Duration(milliseconds: 300));
+
+    // 乐观完成态：行灰显留在列表，计数跟随数据库、提交点前不变（AC-PRJ-8）。
     await tapAndWait(tester, find.byKey(Key('complete-child-$promoId')));
     await settle(tester);
-
-    // 自动归档是默认值：完成后立即出列表，计数 done 不加（archived 只算 total）。
-    expect(inList('projectChildren', '等促销下单'), findsNothing);
+    expect(inList('projectChildren', '等促销下单'), findsOneWidget);
+    expect(titleColor('等促销下单'), colors.mutedForeground, reason: '乐观完成态标题灰显');
     expect(find.text('0 / 4 已完成'), findsOneWidget);
+    final db1 = await openDb();
+    final during = await db1.taskItemById(promoId);
+    await db1.close();
+    expect(during!.status, Status.active, reason: 'AC-PRJ-7 撤销窗口内不写库');
+    expect(during.archivedAt, isNull);
 
-    final db = await openDb();
-    final row = await db.taskItemById(promoId);
-    await db.close();
-    expect(row!.status, Status.archived);
+    // 窗口内再点完成圈 = 撤销（丢弃）：行回未完成，仍无写入。
+    await tapAndWait(tester, find.byKey(Key('complete-child-$promoId')));
+    await settle(tester);
+    expect(inList('projectChildren', '等促销下单'), findsOneWidget);
+    expect(titleColor('等促销下单'), colors.foreground, reason: '撤销后行回未完成');
+    expect(find.text('0 / 4 已完成'), findsOneWidget);
+    final db2 = await openDb();
+    final afterUndo = await db2.taskItemById(promoId);
+    await db2.close();
+    expect(afterUndo!.status, Status.active, reason: '撤销即丢弃：不写库');
+
+    // 不撤销：真实时钟过 3 秒窗口，提交点落库；关闭档已结清离场，done 加一（AC-PRJ-8）。
+    await tapAndWait(tester, find.byKey(Key('complete-child-$promoId')));
+    await settle(tester);
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await waitUntilGone(
+      tester,
+      inList('projectChildren', '等促销下单'),
+      reason: '窗口结束提交后离场（自动归档进归档，显示已完成关闭）',
+    );
+    expect(find.text('1 / 4 已完成'), findsOneWidget, reason: 'done 数完成过的子行动（completed 与 archived 都算）');
+    final db3 = await openDb();
+    final committed = await db3.taskItemById(promoId);
+    await db3.close();
+    expect(committed!.status, Status.archived);
+    expect(committed.archivedAt, isNotNull);
 
     // 归档出现该条。
     await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
@@ -318,7 +358,7 @@ void main() {
     await shot(tester, 'projects-07-child-auto-archived');
   });
 
-  testWidgets('AC-PRJ-7：完成子行动（手动归档）：停在 completed 灰显、完成圈禁点、计数加一', (
+  testWidgets('AC-PRJ-7：完成子行动（手动归档）：乐观完成态不写库，过窗口提交停 completed 离场，计数加一', (
     tester,
   ) async {
     await launchApp(tester);
@@ -336,9 +376,6 @@ void main() {
     await db0.close();
 
     await goProjects(tester);
-    // P12 起「显示已完成」关闭时 completed 子行动不回列表：先打开开关才能看到灰显完成态。
-    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
-    await settle(tester);
     final laptopId = await idOf('换新笔记本电脑', Kind.project);
     final migrateId = await idOf('迁移数据与旧机清理', Kind.action);
 
@@ -349,21 +386,104 @@ void main() {
     await tapAndWait(tester, find.byKey(Key('complete-child-$migrateId')));
     await settle(tester);
 
-    expect(inList('projectChildren', '迁移数据与旧机清理'), findsOneWidget, reason: '手动归档停在列表');
-    expect(find.text('1 / 4 已完成'), findsOneWidget);
-    expect(
-      tester
-          .widget<GestureDetector>(find.byKey(Key('complete-child-$migrateId')))
-          .onTap,
-      isNull,
-      reason: '已完成实底禁点（撤销窗口源码未实现，点圈不可撤销）',
-    );
+    // 乐观完成态：手动归档同样先进撤销窗口，库不动、done 不加。
+    expect(inList('projectChildren', '迁移数据与旧机清理'), findsOneWidget);
+    expect(find.text('1 / 4 已完成'), findsOneWidget, reason: '等促销下单已提交（archived 计 done），提交点前不变');
+    final db1 = await openDb();
+    final during = await db1.taskItemById(migrateId);
+    await db1.close();
+    expect(during!.status, Status.active, reason: '撤销窗口内不写库');
 
-    final db = await openDb();
-    final row = await db.taskItemById(migrateId);
-    await db.close();
-    expect(row!.status, Status.completed);
+    // 过窗口提交：停 completed、archivedAt 为空；显示已完成关闭，已结清离场。
+    await Future<void>.delayed(const Duration(milliseconds: 3400));
+    await waitUntilGone(
+      tester,
+      inList('projectChildren', '迁移数据与旧机清理'),
+      reason: '提交后离场（显示已完成关闭，已结清不回列表）',
+    );
+    expect(find.text('2 / 4 已完成'), findsOneWidget);
+    final db2 = await openDb();
+    final row = await db2.taskItemById(migrateId);
+    await db2.close();
+    expect(row!.status, Status.completed, reason: '手动归档不进归档');
+    expect(row.archivedAt, isNull);
     await shot(tester, 'projects-08-child-manual-completed');
+  });
+
+  testWidgets('AC-PRJ-6 + AC-PRJ-8 + UX-PRJ-9 + UI-PRJ-5：显示已完成开启时已结清子行动（completed 与 archived）灰显列出、完成圈可点、点圈撤销', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goProjects(tester);
+    final laptopId = await idOf('换新笔记本电脑', Kind.project);
+    final promoId = await idOf('等促销下单', Kind.action);
+    final migrateId = await idOf('迁移数据与旧机清理', Kind.action);
+
+    double topOf(String title) => tester
+        .getRect(
+          find.descendant(
+            of: find.byKey(const Key('projectChildren')),
+            matching: find.text(title),
+          ),
+        )
+        .top;
+
+    // 前两条测试留下的状态：等促销下单 archived（自动归档）、迁移数据与旧机清理 completed（手动归档）。
+    // 关闭档下两条已结清的都不在列表里，直接开开关。
+    await tapAndWait(tester, find.byKey(Key('project-row-$laptopId')));
+    await settle(tester);
+
+    // 开关打开：已结清的（completed 与 archived，含自动归档进归档的）都列出。
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    expect(inList('projectChildren', '等促销下单'), findsOneWidget, reason: 'AC-PRJ-6 archived 也列出');
+    expect(inList('projectChildren', '迁移数据与旧机清理'), findsOneWidget);
+    expect(topOf('等促销下单'), greaterThan(topOf('列出候选机型与评测')), reason: '灰显列在未完成条目之后');
+    expect(
+      tester.widget<GestureDetector>(find.byKey(Key('complete-child-$promoId'))).onTap,
+      isNotNull,
+      reason: '完成圈可点',
+    );
+    expect(
+      tester.widget<GestureDetector>(find.byKey(Key('complete-child-$migrateId'))).onTap,
+      isNotNull,
+    );
+    await shot(tester, 'projects-09-show-completed-lists-settled');
+
+    // 点 completed 行的完成圈：回未完成，done 减一。
+    await tester.ensureVisible(find.byKey(Key('complete-child-$migrateId')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tapAndWait(tester, find.byKey(Key('complete-child-$migrateId')));
+    await settle(tester);
+    expect(inList('projectChildren', '迁移数据与旧机清理'), findsOneWidget);
+    expect(find.text('1 / 4 已完成'), findsOneWidget);
+    final db1 = await openDb();
+    final afterUndoMigrate = await db1.taskItemById(migrateId);
+    await db1.close();
+    expect(afterUndoMigrate!.status, Status.active, reason: 'AC-PRJ-8 点圈撤销回未完成');
+
+    // 点 archived 行的完成圈：反向迁移出归档，回未完成，归档里同步消失。
+    await tester.ensureVisible(find.byKey(Key('complete-child-$promoId')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tapAndWait(tester, find.byKey(Key('complete-child-$promoId')));
+    await settle(tester);
+    expect(inList('projectChildren', '等促销下单'), findsOneWidget);
+    expect(find.text('0 / 4 已完成'), findsOneWidget);
+    final db2 = await openDb();
+    final afterUndoPromo = await db2.taskItemById(promoId);
+    await db2.close();
+    expect(afterUndoPromo!.status, Status.active);
+    expect(afterUndoPromo.archivedAt, isNull);
+
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
+    await settle(tester);
+    expect(find.textContaining('条已归档'), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await settle(tester);
+    expect(inRoute('archive', find.text('等促销下单')), findsNothing, reason: '撤销后从归档消失');
+    await shot(tester, 'projects-10-show-completed-undo');
   });
 
   testWidgets('UX-PRJ-10 + UI-PRJ-8：页内搜索过滤项目，无结果空态，清空恢复', (tester) async {

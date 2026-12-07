@@ -225,8 +225,8 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('子行动完成圈：完成后灰显、计数与进度更新', (tester) async {
-    // 手动归档：完成后停在 completed（默认 auto 会把完成子行动转归档）。
+  testWidgets('子行动完成圈：乐观完成态不写库、窗口内点圈撤销、过窗口提交后计数与进度更新', (tester) async {
+    // 手动归档：提交后停在 completed（默认 auto 会把完成子行动转归档）。
     await db.metaSet('archiveMode', 'manual');
     final p1 = await seedProject('装修书房', updatedAt: at(0, 10, 0));
     await seedChild(p1.id, '确定书桌位置与尺寸', updatedAt: at(0, 9, 0));
@@ -238,11 +238,42 @@ void main() {
     expect(find.text('0 / 1 已完成'), findsOneWidget);
 
     final child = (await db.searchItems('确定书桌位置与尺寸')).single;
-    await tester.tap(find.byKey(Key('complete-child-${child.id}')));
+    final dot = find.byKey(Key('complete-child-${child.id}'));
+
+    // 关闭档完成：进撤销窗口，只改界面不写库（AC-PRJ-7 乐观完成态）。
+    await tester.tap(dot);
     await settle(tester);
-    final done = await db.taskItemById(child.id);
-    expect(done!.status, Status.completed);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('projectChildren')),
+        matching: find.text('确定书桌位置与尺寸'),
+      ),
+      findsOneWidget,
+      reason: '乐观完成态行留在列表',
+    );
+    expect(find.text('0 / 1 已完成'), findsOneWidget, reason: '计数跟随数据库，提交点前不变');
+    expect((await db.taskItemById(child.id))!.status, Status.active);
+
+    // 窗口内再点圈 = 撤销（丢弃）：行回未完成，仍无写入。
+    await tester.tap(dot);
+    await settle(tester);
+    expect((await db.taskItemById(child.id))!.status, Status.active);
+
+    // 再点圈不撤销：pump 过 3 秒窗口到提交点，落库 completed、计数加一、
+    // 行离场（显示已完成关闭，已结清不回列表）。
+    await tester.tap(dot);
+    await tester.pump(const Duration(milliseconds: 3400));
+    await settle(tester);
+    expect((await db.taskItemById(child.id))!.status, Status.completed);
     expect(find.text('1 / 1 已完成'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('projectChildren')),
+        matching: find.text('确定书桌位置与尺寸'),
+      ),
+      findsNothing,
+      reason: '提交后已结清离场',
+    );
     await closeDb(tester);
   });
 

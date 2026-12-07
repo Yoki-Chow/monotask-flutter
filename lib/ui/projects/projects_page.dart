@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -12,6 +14,13 @@ import '../shared/states.dart';
 import '../shared/tag_picker.dart';
 import '../shell/shell_scope.dart';
 import '../tokens.dart';
+
+/// 撤销窗口内的一条子行动完成（projects.md 子行动完成：与行动 complete-hold 同规则）：
+/// 只改界面不写库，3 秒计时到提交点才落库。撤销 = 取消计时并丢弃，行回未完成，
+/// 仍无写入。离开项目页（dispose）即到提交点。
+class _PendingCompletion {
+  Timer? timer;
+}
 
 /// 项目页（04-项目 4 页 / projects.md）：左项目卡列表（264 卡，行内 5/9 进度条、
 /// 预计 / 标签元信息）+ 右子行动卡（完成圈、日程 chip、新建子行动、降级回炉），
@@ -45,8 +54,17 @@ class _ProjectsPageState extends State<ProjectsPage> {
   bool get _searching => _query.isNotEmpty;
 
   /// 显示已完成（filters.md show-completed）：与行动页读写同一个持久化值；
-  /// 关闭时子行动列表只剩未完成条目（AC-FLT-6）。
+  /// 关闭时子行动列表只剩未完成条目（AC-FLT-6），开启时已结清的
+  ///（completed 与 archived，含自动归档进归档的）灰显列出、完成圈可点撤销
+  ///（AC-PRJ-6 / UI-PRJ-5）。
   bool _showCompleted = false;
+
+  /// 撤销窗口中的子行动完成，按条目 id（与行动页 complete-hold 同一套规则）。
+  final Map<String, _PendingCompletion> _pending = {};
+
+  /// 写失败 toast（同行动页：提交点失败行保持乐观完成态，可重试）。
+  ({String title, String description})? _toast;
+  VoidCallback? _pendingRetry;
 
   /// 全库标签（UI-TAG-5：项目行元信息里的子标签拼 `#组名/标签名` 全路径）。
   Map<String, Tag> _tagsById = {};
@@ -73,15 +91,24 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   @override
   void dispose() {
+    // 离开项目页即到提交点：撤销窗口里未提交的子行动完成落库（projects.md
+    // 子行动完成与行动同规则）。dispose 后不能再 setState，写库失败也无法弹
+    // toast，fire-and-forget。
+    _flushPendingToCommitPoint();
     _newChild.dispose();
     super.dispose();
   }
 
+  /// 「显示已完成」开关（UI-FLT-5）：即时生效并持久化；切到开启时，
+  /// 撤销窗口内的乐观完成立即到提交点（与行动页同规则，filters.md）。
   Future<void> _toggleShowCompleted(bool value) async {
+    if (value && !_showCompleted) _flushPendingToCommitPoint();
     setState(() => _showCompleted = value);
     try {
       await widget.db.metaSet('showCompleted', value ? '1' : '0');
-    } catch (_) {}
+    } catch (_) {
+      _showSaveError(() => _toggleShowCompleted(value));
+    }
   }
 
   Future<void> _pickTag(String? id) async {
@@ -144,13 +171,101 @@ class _ProjectsPageState extends State<ProjectsPage> {
     );
   }
 
-  /// 与行动页同一归档策略：自动模式下 completed 直达 archived。
+  // ---- 子行动完成（projects.md：与行动 complete-hold 同规则）----
+
+  /// 按归档方式落库（提交点共用）：自动归档（默认）completed 直达 archived，
+  /// 手动归档停在 completed。
   Future<void> _completeChild(String id) async {
     final done = await _ts.complete(id);
     final mode = await widget.db.metaGet('archiveMode');
     if (done.status == Status.completed && mode != 'manual') {
       await _ts.archive(id);
     }
+  }
+
+  /// 进入撤销窗口：只改界面不写库（AC-PRJ-7 乐观完成态）。
+  void _holdCompletion(String id) {
+    _pending[id]?.timer?.cancel();
+    final entry = _PendingCompletion();
+    entry.timer = Timer(const Duration(seconds: 3), () => _commitHold(id));
+    _pending[id] = entry;
+    setState(() {});
+  }
+
+  /// 提交点（窗口结束）：按归档方式落库；失败弹 toast 可重试，行保持乐观
+  /// 完成态，重试成功才移除。
+  Future<void> _commitHold(String id) async {
+    if (_pending[id] == null) return;
+    try {
+      await _completeChild(id);
+      if (mounted) setState(() => _pending.remove(id));
+    } catch (_) {
+      _showSaveError(() => _commitHold(id));
+    }
+  }
+
+  /// 离开项目页 / 开启「显示已完成」即到提交点：撤销窗口里未提交的完成全部落库。
+  void _flushPendingToCommitPoint() {
+    for (final id in _pending.keys.toList()) {
+      _pending.remove(id)?.timer?.cancel();
+      _completeChild(id).catchError((Object _) {});
+    }
+  }
+
+  /// 点子行动完成圈（UX-PRJ-7 / UI-PRJ-5）：撤销窗口内再点即撤销（丢弃，
+  /// 不写库）；窗口结束由计时器到提交点落库。显示已完成开启档跳过撤销窗口
+  /// 立即写库（filters.md show-completed），撤销走反向迁移、不限时。
+  void _tapCompleteChild(String id) {
+    final pending = _pending[id];
+    if (pending != null) {
+      pending.timer?.cancel();
+      setState(() => _pending.remove(id));
+      return;
+    }
+    if (_showCompleted) {
+      _commitNow(id);
+      return;
+    }
+    _holdCompletion(id);
+  }
+
+  /// 开启档的立即提交：写库失败弹 toast 可重试（行从活跃列表消失后由
+  /// 已结清行以补偿撤销）。
+  void _commitNow(String id) {
+    _completeChild(id).catchError((Object _) {
+      if (mounted) _showSaveError(() => _commitNow(id));
+    });
+  }
+
+  /// 开启档 / 已结清行的撤销（补偿，不限时，AC-PRJ-8）：completed 与
+  /// archived 都反向迁移回未完成；循环实例按序列规则补偿。
+  Future<void> _undoSettled(String id) async {
+    try {
+      final item = await widget.db.taskItemById(id);
+      if (item == null) return;
+      if (item.recurrenceDays != null) {
+        await _ts.undoRecurringComplete(id);
+      } else {
+        await _ts.undoComplete(id);
+      }
+    } catch (_) {
+      _showSaveError(() => _undoSettled(id));
+    }
+  }
+
+  /// 写失败 toast（同行动页）：「重试」重跑同一笔写操作。
+  void _showSaveError(VoidCallback retry) {
+    if (!mounted) return;
+    setState(() {
+      _pendingRetry = retry;
+      _toast = (title: '保存失败', description: '更改暂存在内存中，请重试');
+    });
+  }
+
+  void _retrySave() {
+    final retry = _pendingRetry;
+    setState(() => _toast = null);
+    retry?.call();
   }
 
   Future<void> _addChild() async {
@@ -223,7 +338,27 @@ class _ProjectsPageState extends State<ProjectsPage> {
               ],
             ),
           ),
-          Expanded(child: _body(layout)),
+          Expanded(
+            child: Stack(
+              children: [
+                _body(layout),
+                // 写失败 toast（同行动页）：右下角，重试同一笔写操作。
+                if (_toast != null)
+                  Positioned(
+                    right: 0,
+                    bottom: AppTokens.space6,
+                    child: AppToast(
+                      key: const Key('toast-save'),
+                      title: _toast!.title,
+                      description: _toast!.description,
+                      keyName: 'save',
+                      onRetry: _retrySave,
+                      onClose: () => setState(() => _toast = null),
+                    ),
+                  ),
+              ],
+            ),
+          ),
           const SizedBox(height: AppTokens.pagePaddingHorizontal),
         ],
       ),
@@ -438,8 +573,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
               stream: widget.db.watchProjectChildren(project.id),
               builder: (context, snap) {
                 var children = snap.data ?? const <TaskItem>[];
-                // AC-FLT-6：关闭时子行动列表只剩未完成条目；
-                // 开启时已完成子行动灰显列出（UI-PRJ-5）。
+                // AC-FLT-6 / AC-PRJ-6：关闭时子行动列表只剩未完成条目
+                //（撤销窗口内的乐观行数据库仍是 active，不会被滤掉）；
+                // 开启时已结清的（completed 与 archived，含自动归档进归档的）
+                // 灰显列在未完成条目之后（UI-PRJ-5）。
                 if (!_showCompleted) {
                   children = children
                       .where((c) => c.status == Status.active)
@@ -460,9 +597,17 @@ class _ProjectsPageState extends State<ProjectsPage> {
                   separatorBuilder: (_, _) => const SizedBox(height: 4),
                   itemBuilder: (context, index) {
                     final child = children[index];
+                    final optimistic = _pending.containsKey(child.id);
+                    final settled = !optimistic && child.status != Status.active;
                     return _ChildRow(
                       child: child,
-                      onToggleComplete: () => _completeChild(child.id),
+                      // 乐观行与已结清行都按完成态渲染（乐观行库还是 active）。
+                      completed: optimistic || settled,
+                      // 已结清行点圈 = 反向撤销（不限时，AC-PRJ-8）；其余行
+                      // 点圈 = 完成 / 窗口内撤销（_tapCompleteChild 分流）。
+                      onToggleComplete: settled
+                          ? () => _undoSettled(child.id)
+                          : () => _tapCompleteChild(child.id),
                       onOpen: () => widget.onOpenDetail(child.id),
                     );
                   },
@@ -707,15 +852,20 @@ class _ProjectRowState extends State<_ProjectRow> {
   }
 }
 
-/// 子行动行（04 p00 616,300 节距 40）：完成圈 16、标题 14（已完成灰显）、
-/// 日程 chip 今天 20:00 accent；点圈完成（归档策略同行动页），点行开详情。
+/// 子行动行（04 p00 616,300 节距 40 / UI-PRJ-5）：完成圈 16、标题 14（已完成
+/// 灰显）、日程 chip 今天 20:00 accent；完成走 complete-hold（撤销窗口内再点
+/// 圈撤销，显示已完成开启时已结清行完成圈可点、点了反向撤销），点行开详情。
 class _ChildRow extends StatefulWidget {
   final TaskItem child;
+
+  /// 视觉完成态：数据库已结清，或处于撤销窗口乐观完成（库仍是 active）。
+  final bool completed;
   final VoidCallback onToggleComplete;
   final VoidCallback onOpen;
 
   const _ChildRow({
     required this.child,
+    required this.completed,
     required this.onToggleComplete,
     required this.onOpen,
   });
@@ -731,7 +881,7 @@ class _ChildRowState extends State<_ChildRow> {
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    final done = widget.child.status == Status.completed;
+    final done = widget.completed;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -747,7 +897,7 @@ class _ChildRowState extends State<_ChildRow> {
               GestureDetector(
                 key: Key('complete-child-${widget.child.id}'),
                 behavior: HitTestBehavior.opaque,
-                onTap: done ? null : widget.onToggleComplete,
+                onTap: widget.onToggleComplete,
                 child: Container(
                   width: 16,
                   height: 16,

@@ -320,13 +320,15 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
-  /// 项目的子行动（04-项目 详情卡：活跃在前，已完成跟在后面灰显带勾）。
+  /// 项目的子行动（04-项目 详情卡：活跃在前，已结清的跟在后面灰显带勾）。
+  /// 已结清 = status ∈ {completed, archived}（filters.md show-completed 的口径）：
+  /// 开启档连自动归档下已进归档的也列出（AC-PRJ-6），关闭档由 UI 过滤到只剩 active。
   Stream<List<TaskItem>> watchProjectChildren(String projectID) {
     final q = select(taskItems)
       ..where((t) =>
           t.parentID.equals(projectID) &
           t.kind.equalsValue(Kind.action) &
-          t.status.isIn(['active', 'completed']))
+          t.status.isIn(['active', 'completed', 'archived']))
       ..orderBy([
         (t) => OrderingTerm(expression: t.status, mode: OrderingMode.asc),
         (t) => OrderingTerm(expression: t.updatedAt, mode: OrderingMode.desc),
@@ -335,6 +337,8 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 全部项目的子行动计数（04-项目 列表行 5/9 与行内进度条）。
+  /// done 数完成过的子行动：completed 与 archived 都算（projects.md 子行动计数，
+  /// 归档方式不影响 done，AC-PRJ-8）；total 数全部未删除的子行动。
   Stream<Map<String, ({int done, int total})>> watchProjectChildCounts() {
     final q = select(taskItems)
       ..where((t) =>
@@ -347,7 +351,10 @@ class AppDatabase extends _$AppDatabase {
         final cur =
             byProject[r.parentID!] ?? (done: 0, total: 0);
         byProject[r.parentID!] = (
-          done: cur.done + (r.status == Status.completed ? 1 : 0),
+          done: cur.done +
+              ((r.status == Status.completed || r.status == Status.archived)
+                  ? 1
+                  : 0),
           total: cur.total + 1,
         );
       }
