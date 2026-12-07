@@ -281,8 +281,9 @@ class Sidebar extends StatelessWidget {
   }
 }
 
-/// 同步状态按钮（UI-SHELL-9 可感知面）：绿点 +「仅本地」；折叠态只剩绿点，
-/// 居中到 x=32（rail 内）。同步通道实现之前点击无动作（2026-12-07 已确认）。
+/// 同步状态按钮（UI-SHELL-9）：绿点 +「仅本地」；折叠态只剩绿点，居中到
+/// x=32（rail 内）。悬停手型；同步通道实现之前点击无动作（2026-12-07 已确认），
+/// 不弹提示。
 class _SyncStatus extends StatelessWidget {
   final bool collapsedOnly;
 
@@ -292,51 +293,49 @@ class _SyncStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    if (collapsedOnly) {
-      return SizedBox(
-        key: const Key('sync-status'),
-        height: 24,
-        child: Center(
-          child: Container(
-            key: const Key('sync-dot'),
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(
-              color: colors.custom['success'],
-              shape: BoxShape.circle,
-            ),
-          ),
-        ),
-      );
-    }
-    return Row(
-      key: const Key('sync-status'),
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          key: const Key('sync-dot'),
-          width: 8,
-          height: 8,
-          decoration: BoxDecoration(
-            // 绿点读主题色板 token（UI-SHELL-9 / UI-SHELL-12），
-            // 深色用 AppColorsDark.success，不写死浅色值。
-            color: colors.custom['success'],
-            shape: BoxShape.circle,
-          ),
-        ),
-        const SizedBox(width: 10),
-        // Flexible：侧栏宽度过渡的中帧给到不足宽时文字截断，不溢出。
-        Flexible(
-          child: Text(
-            '仅本地',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.custom['caption']!.copyWith(
-              color: colors.custom['textFaint'],
-            ),
-          ),
-        ),
-      ],
+    final dot = Container(
+      key: const Key('sync-dot'),
+      width: 8,
+      height: 8,
+      decoration: BoxDecoration(
+        // 绿点读主题色板 token（UI-SHELL-9 / UI-SHELL-12），
+        // 深色用 AppColorsDark.success，不写死浅色值。
+        color: colors.custom['success'],
+        shape: BoxShape.circle,
+      ),
+    );
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        // 同步通道未实现：点击无动作，不弹提示。
+        onTap: () {},
+        child: collapsedOnly
+            ? SizedBox(
+                key: const Key('sync-status'),
+                height: 24,
+                child: Center(child: dot),
+              )
+            : Row(
+                key: const Key('sync-status'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  dot,
+                  const SizedBox(width: 10),
+                  // Flexible：侧栏宽度过渡的中帧给到不足宽时文字截断，不溢出。
+                  Flexible(
+                    child: Text(
+                      '仅本地',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.custom['caption']!.copyWith(
+                        color: colors.custom['textFaint'],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+      ),
     );
   }
 }

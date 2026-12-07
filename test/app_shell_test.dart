@@ -261,6 +261,41 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('UI-SHELL-9：同步状态按钮悬停手型，点击无动作（路由与文案不变）', (tester) async {
+    await pumpApp(tester);
+
+    // 按钮语义：sync-status 上有 MouseRegion 提供手型光标。
+    final regions = tester.widgetList<MouseRegion>(
+      find.ancestor(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.byType(MouseRegion),
+      ),
+    );
+    expect(regions, isNotEmpty, reason: '同步状态按钮应有 MouseRegion 提供手型');
+    expect(
+      regions.first.cursor,
+      SystemMouseCursors.click,
+      reason: 'UI-SHELL-9 悬停手型（SystemMouseCursors.click）',
+    );
+
+    // 点击：同步通道实现之前无动作（2026-12-07 已确认），不弹提示。
+    await tester.tap(find.byKey(const Key('sync-status')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('route-collect')), findsOneWidget,
+        reason: '点击后路由根不变');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+      reason: '点击后「仅本地」仍在',
+    );
+    expect(find.text('同步中'), findsNothing);
+    expect(find.text('已同步'), findsNothing);
+    await finish(tester);
+  });
+
   testWidgets('侧栏折叠态：悬停图标显示 tooltip（A4）', (tester) async {
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('sidebar-collapse')));

@@ -6,12 +6,13 @@
 // AC-BOX-1（沉淀分区前四项计数与页面条数一致）、
 // UI-SHELL-6 路由切换收起段（Q5：侧栏导航、清单视图与标签入口、页内页面进入与返回）、
 // UI-SHELL-18 + UI-FLT-2 + UI-FLT-3（分区折叠、内容区 5 行上限、「等待中」固定在
-// 滚动区外、标签组单独折叠；状态不跨重启）。
-// 同步按钮语义（UI-SHELL-9，Q7）、详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）
-// 不在本文件，分别随对应工作包落地。
+// 滚动区外、标签组单独折叠；状态不跨重启）、
+// UI-SHELL-9（Q7：同步状态按钮：绿点 +「仅本地」、悬停手型、点击无动作）。
+// 详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）不在本文件，随对应工作包落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
-// 注意：最后两条测试按文件顺序共享隔离库（倒数第二条造 8 标签 + 8 清单视图），
-// 单独跑最后一条会因缺前置数据失败。
+// 注意：第 7、8 条测试（UI-SHELL-18 两条）按文件顺序共享隔离库（第 7 条造
+// 8 标签 + 8 清单视图），单独跑第 8 条会因缺前置数据失败；末条 UI-SHELL-9
+// 不依赖前置数据。
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -813,5 +814,76 @@ void main() {
       reason: '标签分区能滚到最后一个',
     );
     await shot(tester, 'shell-09-section-scroll-limit');
+  });
+
+  testWidgets('UI-SHELL-9：同步状态按钮：绿点 +「仅本地」、悬停手型，点击无动作（路由、界面、库都不变）', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await settle(tester);
+
+    // 呈现：绿点 +「仅本地」，绿点在文字左侧。
+    expect(find.byKey(const Key('sync-status')), findsOneWidget);
+    expect(find.byKey(const Key('sync-dot')), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      tester.getRect(find.byKey(const Key('sync-dot'))).right,
+      lessThanOrEqualTo(tester.getRect(find.text('仅本地')).left),
+      reason: '绿点在「仅本地」左侧',
+    );
+
+    // 按钮语义：鼠标移到 sync-status 上是手型光标。
+    final regions = tester.widgetList<MouseRegion>(
+      find.ancestor(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.byType(MouseRegion),
+      ),
+    );
+    expect(regions, isNotEmpty, reason: '同步状态按钮应有 MouseRegion 提供手型');
+    expect(
+      regions.first.cursor,
+      SystemMouseCursors.click,
+      reason: 'UI-SHELL-9 悬停手型（SystemMouseCursors.click）',
+    );
+
+    // 库基线：同步留痕表在点击前为空（无同步引擎）。
+    final dbBefore = await openDb();
+    final before = await dbBefore
+        .customSelect('SELECT count(*) AS n FROM sync_log')
+        .getSingle();
+    await dbBefore.close();
+
+    // 点击：同步通道实现之前无动作（2026-12-07 已确认），不弹提示。
+    await tapAndWait(tester, find.byKey(const Key('sync-status')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget,
+        reason: '点击后路由根不变');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+      reason: '点击后「仅本地」仍在',
+    );
+    expect(find.text('同步中'), findsNothing);
+    expect(find.text('已同步'), findsNothing);
+    final dbAfter = await openDb();
+    final after = await dbAfter
+        .customSelect('SELECT count(*) AS n FROM sync_log')
+        .getSingle();
+    await dbAfter.close();
+    expect(
+      after.read<int>('n'),
+      before.read<int>('n'),
+      reason: '点击不写库（sync_log 行数不变）',
+    );
+    await shot(tester, 'shell-10-sync-status-button');
   });
 }

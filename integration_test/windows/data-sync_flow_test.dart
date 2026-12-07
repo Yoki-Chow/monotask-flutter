@@ -3,6 +3,7 @@
 // 真实 main() + `--db=` 隔离库。Preconditions: 全新隔离库；第 1 条测试把它预置成
 // schema v2 旧库并直写 4 条旧数据（前置直写，非用户路径：迁移验证必须有历史数据），
 // 第 2 条测试在迁移后的库上继续，第 3 条测试用独立 WAL 库做备份实验，不碰主隔离库。
+// Q7 追加末条：UX-SYNC-3 + UI-SHELL-9 点同步状态按钮（无动作），不依赖前面前置。
 // 文件名带连字符：drive -Module data-sync 按 <模块>_flow_test.dart 找文件。
 import 'dart:io';
 
@@ -215,5 +216,69 @@ void main() {
         original.select('SELECT count(*) AS n FROM task_items').first['n'];
     original.close();
     expect(originalCount, 3);
+  });
+
+  testWidgets('UX-SYNC-3 + UI-SHELL-9：点同步状态按钮（无动作）：路由不变、文案不变、悬停手型、不写库', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await settle(tester);
+
+    // 展开态：sync-status 内有「仅本地」（同步状态标记本体）。
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+    );
+
+    // 按钮语义：鼠标移到 sync-status 上是手型光标。
+    final regions = tester.widgetList<MouseRegion>(
+      find.ancestor(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.byType(MouseRegion),
+      ),
+    );
+    expect(regions, isNotEmpty, reason: '同步状态按钮应有 MouseRegion 提供手型');
+    expect(
+      regions.first.cursor,
+      SystemMouseCursors.click,
+      reason: 'UI-SHELL-9 悬停手型（SystemMouseCursors.click）',
+    );
+
+    // 库基线：同步留痕表在点击前为空（无同步引擎）。
+    final dbBefore = await openDb();
+    final before = await dbBefore
+        .customSelect('SELECT count(*) AS n FROM sync_log')
+        .getSingle();
+    await dbBefore.close();
+
+    // 点击：同步通道实现之前无动作（2026-12-07 已确认），不弹提示。
+    await tapAndWait(tester, find.byKey(const Key('sync-status')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget,
+        reason: '点击后路由根不变');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+      reason: '点击后「仅本地」仍在',
+    );
+    expect(find.text('同步中'), findsNothing);
+    expect(find.text('已同步'), findsNothing);
+    final dbAfter = await openDb();
+    final after = await dbAfter
+        .customSelect('SELECT count(*) AS n FROM sync_log')
+        .getSingle();
+    await dbAfter.close();
+    expect(
+      after.read<int>('n'),
+      before.read<int>('n'),
+      reason: '点击不写库（sync_log 行数不变）',
+    );
+    await shot(tester, 'data-sync-03-sync-button-noop');
   });
 }
