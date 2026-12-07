@@ -2,14 +2,16 @@
 // 覆盖判据：UI-SHELL-2（侧栏结构与底部两行）、UI-SHELL-3（一级项高 38 节距 42）、
 // UI-SHELL-4（折叠态：分区隐藏、五项图标块、Tooltip）、UI-SHELL-5（高亮随路由）、
 // UI-SHELL-10（12 路由；一级项清栈，沉淀五项与设置 push/back）、UI-SHELL-13（侧栏文案）、
-// AC-BOX-1（沉淀分区前四项计数与页面条数一致）。
+// AC-BOX-1（沉淀分区前四项计数与页面条数一致）、
+// UI-SHELL-6 路由切换收起段（Q5：侧栏导航、清单视图与标签入口、页内页面进入与返回）。
 // 分区折叠与 5 行上限（UI-SHELL-18，Q4）、同步按钮语义（UI-SHELL-9，Q7）、
-// 详情面板（UI-SHELL-6，Q5）不在本文件，分别随对应工作包落地。
+// 详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）不在本文件，分别随对应工作包落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/domain/enums.dart' show Kind;
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
@@ -48,6 +50,33 @@ void main() {
           c.decoration is BoxDecoration &&
           (c.decoration! as BoxDecoration).color == accent,
     );
+  }
+
+  /// 行动页行句柄 task-row-<id>：二开隔离库按标题找种子 id。
+  Future<String> actionIdOf(String title) async {
+    final db = await openDb();
+    final rows = await db.searchItems(title, kind: Kind.action);
+    await db.close();
+    expect(rows, hasLength(1), reason: '种子唯一性：$title');
+    return rows.single.id;
+  }
+
+  /// 经设置页「标签管理」造一个独立标签（用户路径），返回 tagId。
+  Future<String> createTagViaSettings(WidgetTester tester, String name) async {
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('newTag')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('promptInput')), name);
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('promptConfirm')));
+    await settle(tester);
+    final db = await openDb();
+    final id = (await db.allTags()).firstWhere((t) => t.name == name).id;
+    await db.close();
+    return id;
   }
 
   testWidgets('UI-SHELL-2 + UI-SHELL-3 + UI-SHELL-13 + AC-BOX-1：侧栏展开态：三个一级项、三个分区、沉淀五项带计数、底部两行', (
@@ -439,5 +468,127 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
     await shot(tester, 'shell-04-highlight-follows-route');
+  });
+
+  testWidgets('UI-SHELL-6：路由切换收起详情面板：切项目页、进设置再返回、清单视图与标签入口都收起', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 经设置页「标签管理」造一个独立标签（用户路径），侧栏标签分区出现 sidebar-tag-<id>。
+    final tagId = await createTagViaSettings(tester, '在家中');
+    final tagTile = find.byKey(Key('sidebar-tag-$tagId'));
+    await tester.ensureVisible(tagTile);
+    expect(tagTile, findsOneWidget, reason: '侧栏标签分区渲染独立标签');
+
+    // 行动页点一条行动行开详情（每条路径前重新开）。
+    Future<void> openDetailOnActions() async {
+      await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+      await settle(tester);
+      expect(find.byKey(const Key('route-actions')), findsOneWidget);
+      final id = await actionIdOf('回复张老师关于家长会的事');
+      await tapAndWait(tester, find.byKey(Key('task-row-$id')));
+      await settle(tester);
+      expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    }
+
+    // ① 侧栏导航：行动页开详情后切项目页，面板不在（issue #42 的现象）。
+    await openDetailOnActions();
+    await tapAndWait(tester, find.byKey(const Key('nav-item-1')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-projects')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '切到项目页收起详情面板',
+    );
+
+    // ② 页内页面进入与返回：进设置收起，settingsBack 返回后保持收起。
+    await openDetailOnActions();
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '进入设置收起详情面板',
+    );
+    await tapAndWait(tester, find.byKey(const Key('settingsBack')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    expect(
+      find.byKey(const Key('detail-panel')),
+      findsNothing,
+      reason: '设置返回后面板保持收起',
+    );
+
+    // ③ 清单视图入口：点内置「等待中」，面板不在。
+    await openDetailOnActions();
+    await tapAndWait(tester, find.byKey(const Key('saved-view-waiting')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '清单视图入口收起详情面板',
+    );
+
+    // ④ 标签入口：点「#在家中」，面板不在。
+    await openDetailOnActions();
+    await tapAndWait(tester, tagTile);
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '标签入口收起详情面板',
+    );
+    await shot(tester, 'shell-05-detail-closes-on-route');
+  });
+
+  testWidgets('UI-SHELL-6：页内页面进入与返回收起详情面板：判断页进入退出、沉淀页 page-back', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 进入：收集页点收件条目开详情，点「判断」进入判断页，面板收起。
+    await tapAndWait(tester, inList('inboxList', '给妈妈挑生日礼物'));
+    await settle(tester);
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('openJudge')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-judge')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: '进入判断页收起详情面板',
+    );
+
+    // 返回：判断页退出回收集，面板保持收起。
+    await tapAndWait(tester, find.byKey(const Key('judgeExit')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    expect(
+      find.byKey(const Key('detail-panel')),
+      findsNothing,
+      reason: '返回收集后面板保持收起',
+    );
+
+    // 沉淀分区页：未来可能会条目行开详情，页头 page-back 返回收集，面板收起。
+    await tapAndWait(tester, find.byKey(const Key('nav-someday')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-someday')), findsOneWidget);
+    await tapAndWait(tester, inList('somedayList', '学吉他'));
+    await settle(tester);
+    expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('page-back')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('detail-panel')),
+      reason: 'page-back 返回收起详情面板',
+    );
+    await shot(tester, 'shell-06-detail-closes-inpage');
   });
 }

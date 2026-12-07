@@ -98,6 +98,16 @@ class _AppShellState extends State<AppShell> {
     // 到期提醒通知的点击落点（UX-REV-8）：窗口到前台并进入回顾整页。
     onReviewNotificationActivated = _onReviewNotificationActivated;
     _hotkey.onTriggered = _onGlobalQuickEntry;
+    // 路由切换收起详情面板（UI-SHELL-6）：详情只显示当前页面点开的条目。
+    // 所有导航（侧栏一级项、清单视图与标签入口、判断 / 搜索 / 设置这类页内
+    // 页面的进入与返回、全局快速入口）都汇到 [AppRouter] 的 enter / push / back，
+    // 在这一个监听点清空，不在各入口重复写。通知都在点击 / 快捷键回调里发出，
+    // 不在构建期，直接改 ValueNotifier 安全。
+    _router.addListener(_onRouteChanged);
+  }
+
+  void _onRouteChanged() {
+    if (_detailItemId.value != null) _closeDetail();
   }
 
   Future<void> _onReviewNotificationActivated() async {
@@ -123,6 +133,7 @@ class _AppShellState extends State<AppShell> {
     if (_hotkey.onTriggered == _onGlobalQuickEntry) {
       _hotkey.onTriggered = null;
     }
+    _router.removeListener(_onRouteChanged);
     _detailItemId.dispose();
     _router.dispose();
     _hotkeys.dispose();
