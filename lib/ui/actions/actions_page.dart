@@ -99,6 +99,15 @@ class _ActionsPageState extends State<ActionsPage> {
   bool _multiSelect = false;
   final Set<String> _selected = {};
 
+  /// 显示已完成（filters.md show-completed，行动与项目共用一个持久化值）：
+  /// 开启时完成跳过撤销窗口直接写库，已结清条目归列表底部「已完成」组。
+  bool _showCompleted = false;
+
+  /// 已结清条目（status ∈ completed/archived，按完成时间倒序），
+  /// 「已完成」组的数据源；开启档才订阅渲染。
+  List<TaskItem> _settled = [];
+  StreamSubscription<List<TaskItem>>? _settledSub;
+
   /// 撤销窗口中的完成，按条目 id（每行各自计时，UI-ACT-13 横幅判定与
   /// 行动计数都不等它）。离开行动列表（dispose / 切范围）即到提交点。
   final Map<String, _PendingCompletion> _pending = {};
@@ -139,6 +148,10 @@ class _ActionsPageState extends State<ActionsPage> {
     );
     _listen(widget.db.watchWaiting(), (list) => _waiting = list);
     _listen(widget.db.watchActions(), (list) => _actionsCount = list.length);
+    widget.db.metaGet('showCompleted').then((v) {
+      if (mounted) setState(() => _showCompleted = v == '1');
+    });
+    _resubscribeSettled();
     final today = appNow();
     _listen(
       widget.db.watchActionsSettledToday(
@@ -176,6 +189,7 @@ class _ActionsPageState extends State<ActionsPage> {
       if (hotkeys.onSelectAll == _handleSelectAll) hotkeys.onSelectAll = null;
     }
     _itemsSub?.cancel();
+    _settledSub?.cancel();
     for (final sub in _subs) {
       sub.cancel();
     }
@@ -273,6 +287,18 @@ class _ActionsPageState extends State<ActionsPage> {
       _loadError = e;
       _items = null;
     }
+    _resubscribeSettled();
+  }
+
+  /// 「已完成」组数据源随标签筛选一起收窄（组 ∪ 子标签 ∪ 父项目挂载）。
+  void _resubscribeSettled() {
+    _settledSub?.cancel();
+    _settledSub = widget.db
+        .watchActionsSettled(tagIDs: _tagFilterID == null ? null : _tagIDs)
+        .listen((items) {
+          if (!mounted) return;
+          setState(() => _settled = items);
+        });
   }
 
   void _switchScope(_Scope scope) {
@@ -379,13 +405,18 @@ class _ActionsPageState extends State<ActionsPage> {
 
   /// 批量标记完成（AC-ACT-9）：每行进乐观完成态、各自计时 3 秒，提交点在
   /// 各行窗口结束；多选保持，出现整批撤销条「上一次：已完成 N 项 · 撤销」。
+  /// 显示已完成开启档每行立即写库（跳过窗口），撤销条走整批补偿路径。
   void _batchComplete() {
     final ids = <String>[];
     final seq = ++_batchSeq;
     for (final id in _selected) {
       final item = _itemById(id);
       if (item == null) continue;
-      _holdCompletion(id, item, batchSeq: seq);
+      if (_showCompleted) {
+        _commitNow(id);
+      } else {
+        _holdCompletion(id, item, batchSeq: seq);
+      }
       ids.add(id);
     }
     setState(() => _lastBatch = (ids: ids, seq: seq));
@@ -479,6 +510,7 @@ class _ActionsPageState extends State<ActionsPage> {
 
   /// 完成一条行动（UX-ACT-3 / UX-ACT-4）：撤销窗口内再执行同一完成操作即撤销
   /// （丢弃，不写库）；窗口结束由计时器到提交点落库。
+  /// 显示已完成开启档跳过撤销窗口，完成即到提交点（filters.md show-completed）。
   void _complete(String id) {
     final pending = _pending[id];
     if (pending != null) {
@@ -488,7 +520,47 @@ class _ActionsPageState extends State<ActionsPage> {
     }
     final item = _itemById(id);
     if (item == null) return;
+    if (_showCompleted) {
+      _commitNow(id);
+      return;
+    }
     _holdCompletion(id, item);
+  }
+
+  /// 开启档的立即提交：写库失败弹 toast 可重试（行从活跃流消失后由
+  /// 「已完成」组以补偿撤销）。
+  void _commitNow(String id) {
+    _completeWithArchivePolicy(id).catchError((Object _) {
+      if (mounted) _showSaveError(() => _commitNow(id));
+    });
+  }
+
+  /// 开启档的撤销（补偿，不限时）：常规行反向迁移，循环行按序列规则
+  ///（actions.md complete-hold 显示已完成开启段）。
+  Future<void> _undoSettled(String id) async {
+    try {
+      final item = await widget.db.taskItemById(id);
+      if (item == null) return;
+      if (item.recurrenceDays != null) {
+        await _ts.undoRecurringComplete(id);
+      } else {
+        await _ts.undoComplete(id);
+      }
+    } catch (_) {
+      _showSaveError(() => _undoSettled(id));
+    }
+  }
+
+  /// 「显示已完成」开关（UI-FLT-5）：即时生效并持久化；切到开启时，
+  /// 撤销窗口内的乐观完成立即到提交点（features filters.md 行为语义）。
+  Future<void> _toggleShowCompleted(bool value) async {
+    if (value && !_showCompleted) _flushPendingToCommitPoint();
+    setState(() => _showCompleted = value);
+    try {
+      await widget.db.metaSet('showCompleted', value ? '1' : '0');
+    } catch (_) {
+      _showSaveError(() => _toggleShowCompleted(value));
+    }
   }
 
   /// 完成后按归档方式处理：自动归档（默认）completed 直达 archived；
@@ -755,6 +827,8 @@ class _ActionsPageState extends State<ActionsPage> {
   }
 
   Widget _filterRow() {
+    final theme = ShadTheme.of(context);
+    final colors = theme.colorScheme;
     final filtered = _tagFilterID != null;
     return Row(
       children: [
@@ -790,6 +864,32 @@ class _ActionsPageState extends State<ActionsPage> {
           icon: LucideIcons.columns2,
           keyName: 'multi',
           onTap: _enterMultiSelect,
+        ),
+        const SizedBox(width: AppTokens.space3),
+        // 显示已完成（UI-FLT-5）：行动页与项目页筛选区各一个，读写同一持久化值。
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => _toggleShowCompleted(!_showCompleted),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppTokens.space1),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '显示已完成',
+                  style: theme.textTheme.custom['caption']!.copyWith(
+                    color: colors.mutedForeground,
+                  ),
+                ),
+                const SizedBox(width: AppTokens.space2),
+                ShadSwitch(
+                  key: const Key('switch-showCompleted'),
+                  value: _showCompleted,
+                  onChanged: _toggleShowCompleted,
+                ),
+              ],
+            ),
+          ),
         ),
         const Spacer(),
         _collapseButton(),
@@ -1129,7 +1229,9 @@ class _ActionsPageState extends State<ActionsPage> {
 
     final filtered = _tagFilterID != null;
     if (items.isEmpty && waiting.isEmpty) {
-      if (_settledToday.isEmpty) {
+      // 开启档已结清条目会渲染在底部「已完成」组，不出空态。
+      final hasSettledGroup = _showCompleted && _settled.isNotEmpty;
+      if (_settledToday.isEmpty && !hasSettledGroup) {
         if (filtered) {
           return EmptyState(
             key: const Key('state-filter-empty'),
@@ -1184,7 +1286,9 @@ class _ActionsPageState extends State<ActionsPage> {
         for (final item in optimisticToday) {
           children.add(_row(item, completed: true));
         }
-        if (activeToday.isEmpty && optimisticToday.isEmpty) {
+        // 关闭档：今天组收灰字完成行（UI-ACT-13）。开启档已结清条目统一
+        // 归列表底部「已完成」组，这里不再重复渲染。
+        if (activeToday.isEmpty && optimisticToday.isEmpty && !_showCompleted) {
           for (final item in _settledToday) {
             children.add(_row(item, completed: true));
           }
@@ -1212,6 +1316,16 @@ class _ActionsPageState extends State<ActionsPage> {
         );
         children.addAll(waiting.map((i) => _row(i, dimmed: true)));
       }
+      // 「已完成」组（UI-FLT-6 / AC-FLT-5）：completed + archived，
+      // 按完成时间倒序（流内排序），行样式同 UI-ACT-6。
+      if (_showCompleted && _settled.isNotEmpty) {
+        children.add(
+          const _GroupHeader(key: Key('group-completed'), title: '已完成'),
+        );
+        for (final item in _settled) {
+          children.add(_row(item, completed: true, settled: true));
+        }
+      }
     } else {
       children.add(
         const _GroupHeader(key: Key('group-waiting-only'), title: '等待中'),
@@ -1225,9 +1339,27 @@ class _ActionsPageState extends State<ActionsPage> {
     );
   }
 
-  Widget _row(TaskItem item, {bool dimmed = false, bool completed = false}) {
+  Widget _row(
+    TaskItem item, {
+    bool dimmed = false,
+    bool completed = false,
+    bool settled = false,
+  }) {
     final id = item.id;
     final optimistic = _pending.containsKey(id);
+    final done = completed || optimistic;
+    // 完成圈：多选禁用；窗口内乐观行点圈 = 撤销丢弃（_complete 先查 pending）；
+    // 开启档「已完成」组行点圈 = 补偿撤销（不限时）；其余完成态行禁点。
+    final VoidCallback? onComplete;
+    if (_multiSelect) {
+      onComplete = null;
+    } else if (settled) {
+      onComplete = () => _undoSettled(id);
+    } else if ((completed && !optimistic) || item.kind == Kind.waiting) {
+      onComplete = null;
+    } else {
+      onComplete = () => _complete(id);
+    }
     return ActionRow(
       item: item,
       tags: _tagsByItem[id] ?? const [],
@@ -1235,19 +1367,17 @@ class _ActionsPageState extends State<ActionsPage> {
           ? null
           : _projectTitles[item.parentID!],
       dimmed: dimmed,
-      completed: completed || optimistic,
+      completed: done,
       selected: _multiSelect && _selected.contains(id),
       selectionMode: _multiSelect,
       checked: _selected.contains(id),
-      // UI-ACT-6：撤销窗口内完成圈可访问名称「撤销完成」。
-      leadingLabel: optimistic ? '撤销完成' : '完成',
+      // UI-ACT-6：撤销窗口内完成圈可访问名称「撤销完成」；开启档完成态
+      // 常驻、撤销不限时，语义同样是「撤销完成」。
+      leadingLabel: optimistic || settled ? '撤销完成' : '完成',
       onTap: _multiSelect
           ? () => _toggleSelect(id)
           : () => widget.onOpenDetail(id),
-      onComplete:
-          _multiSelect || (completed && !optimistic) || item.kind == Kind.waiting
-          ? null
-          : () => _complete(id),
+      onComplete: onComplete,
       onChecked: (_) => _toggleSelect(id),
     );
   }

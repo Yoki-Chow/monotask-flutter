@@ -44,6 +44,10 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   bool get _searching => _query.isNotEmpty;
 
+  /// 显示已完成（filters.md show-completed）：与行动页读写同一个持久化值；
+  /// 关闭时子行动列表只剩未完成条目（AC-FLT-6）。
+  bool _showCompleted = false;
+
   /// 标签筛选（projects.md project-tags）：选中标签 + 组展开结果。
   String? _tagFilterID;
   Set<String>? _resolvedTagIDs;
@@ -52,9 +56,24 @@ class _ProjectsPageState extends State<ProjectsPage> {
   int _loadNonce = 0;
 
   @override
+  void initState() {
+    super.initState();
+    widget.db.metaGet('showCompleted').then((v) {
+      if (mounted) setState(() => _showCompleted = v == '1');
+    });
+  }
+
+  @override
   void dispose() {
     _newChild.dispose();
     super.dispose();
+  }
+
+  Future<void> _toggleShowCompleted(bool value) async {
+    setState(() => _showCompleted = value);
+    try {
+      await widget.db.metaSet('showCompleted', value ? '1' : '0');
+    } catch (_) {}
   }
 
   Future<void> _pickTag(String? id) async {
@@ -139,6 +158,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
     final layout = ShellScope.maybeOf(context)?.layout ?? ShellLayout.wide;
     if (layout != ShellLayout.wide && _selectedID != null) {
       return _detailFullPage(layout);
@@ -174,19 +194,55 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ],
           ),
           const SizedBox(height: AppTokens.space3),
-          // 筛选行（projects.md 判据 5）：页稿留白区放标签筛选，入口同行动页。
+          // 筛选行（projects.md 判据 5）：页稿留白区放标签筛选，入口同行动页；
+          // 右端「显示已完成」开关（UI-FLT-5，UI-PRJ-2）。
           Padding(
             padding: const EdgeInsets.only(bottom: AppTokens.space3),
-            child: TagFilterRow(
-              db: widget.db,
-              keyPrefix: 'projTagFilter',
-              selectedTagID: _tagFilterID,
-              onPick: _pickTag,
+            child: Row(
+              children: [
+                Expanded(child: TagFilterRow(
+                  db: widget.db,
+                  keyPrefix: 'projTagFilter',
+                  selectedTagID: _tagFilterID,
+                  onPick: _pickTag,
+                )),
+                const SizedBox(width: AppTokens.space3),
+                _showCompletedToggle(theme),
+              ],
             ),
           ),
           Expanded(child: _body(layout)),
           const SizedBox(height: AppTokens.pagePaddingHorizontal),
         ],
+      ),
+    );
+  }
+
+  /// 「显示已完成」开关行（UI-FLT-5）：文案 + ShadSwitch（轨道 38x22，
+  /// 开 primary 关 input，主题默认），点击文案整块可点。
+  Widget _showCompletedToggle(ShadThemeData theme) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _toggleShowCompleted(!_showCompleted),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppTokens.space1),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              '显示已完成',
+              style: theme.textTheme.custom['caption']!.copyWith(
+                color: theme.colorScheme.mutedForeground,
+              ),
+            ),
+            const SizedBox(width: AppTokens.space2),
+            ShadSwitch(
+              key: const Key('switch-showCompleted'),
+              value: _showCompleted,
+              onChanged: _toggleShowCompleted,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -368,7 +424,14 @@ class _ProjectsPageState extends State<ProjectsPage> {
             child: StreamBuilder<List<TaskItem>>(
               stream: widget.db.watchProjectChildren(project.id),
               builder: (context, snap) {
-                final children = snap.data ?? const <TaskItem>[];
+                var children = snap.data ?? const <TaskItem>[];
+                // AC-FLT-6：关闭时子行动列表只剩未完成条目；
+                // 开启时已完成子行动灰显列出（UI-PRJ-5）。
+                if (!_showCompleted) {
+                  children = children
+                      .where((c) => c.status == Status.active)
+                      .toList();
+                }
                 if (children.isEmpty) {
                   return Center(
                     child: Text(

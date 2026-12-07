@@ -939,4 +939,133 @@ void main() {
     expect(r3.spawnedFromID, i2, reason: 'P10 验收：二开库断言前驱指针');
     await shot(tester, 'actions-15-sequence-undo');
   });
+
+  // ---- P12 剩余规格缺口（1）：显示已完成开启档（AC-ACT-7 / UI-ACT-10）----
+
+  testWidgets('AC-ACT-7 + UI-ACT-10：显示已完成开启完成一条行动立即写库并归入「已完成」组，计数随之减少；再撤销条目回未完成、从组消失，归档里同步消失', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    String tabCount() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('tab-actions')),
+            matching: find.textContaining(RegExp(r'^\d+$')),
+          ),
+        )
+        .data!;
+
+    // 开关开启（即时生效并持久化，UI-FLT-5）。
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    final db0 = await openDb();
+    final flag = await db0.metaGet('showCompleted');
+    await db0.close();
+    expect(flag, '1', reason: '开关即时落 meta（showCompleted）');
+    expect(
+      inList('actionList', '开启档完成条目'),
+      findsNothing,
+      reason: '完成前条目在活跃列表（本测试前的批量测试留有已结清条目，组可能已在）',
+    );
+
+    await newItem(tester, '开启档完成条目');
+    final id = await idOf('开启档完成条目', Kind.action);
+    final row = find.byKey(Key('task-row-$id'));
+    final dot = find.descendant(
+      of: row,
+      matching: find.byKey(const Key('completeDot')),
+    );
+
+    final before = int.parse(tabCount());
+    await ensureRowVisible(tester, id);
+    await tapAndWait(tester, dot);
+    // 跳过撤销窗口：完成立即到提交点写库（自动归档 → archived）。
+    final status = await pollStatus(id, 'archived');
+    expect(status, 'archived', reason: 'AC-ACT-7 开启档完成即写库，不经 3 秒窗口');
+    await settle(tester);
+    expect(int.parse(tabCount()), before - 1, reason: '行动计数随之减少');
+
+    // 条目归入列表底部「已完成」组，行样式同 UI-ACT-6（完成圈可访问名「撤销完成」）。
+    expect(find.byKey(const Key('group-completed')), findsOneWidget);
+    expect(inList('actionList', '开启档完成条目'), findsOneWidget);
+    expect(
+      find
+          .descendant(
+            of: find.byKey(const Key('actionList')),
+            matching: find.bySemanticsLabel('撤销完成'),
+          )
+          .evaluate()
+          .length,
+      greaterThanOrEqualTo(1),
+      reason: '开启档完成态常驻、撤销不限时，语义「撤销完成」',
+    );
+    await shot(tester, 'actions-16-show-completed-group');
+
+    // 再撤销（补偿）：条目回未完成、从「已完成」组消失，归档里同步消失。
+    await ensureRowVisible(tester, id);
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: row,
+        matching: find.byKey(const Key('completeDot')),
+      ),
+    );
+    final undone = await pollStatus(id, 'active');
+    expect(undone, 'active', reason: 'AC-ACT-7 再撤销回未完成（补偿迁移）');
+    await settle(tester);
+    // 行回到普通行渲染：完成圈语义回「完成」（组内完成态行是「撤销完成」），
+    // 库侧 status 已断言 active，列表「已完成」组内不再有它。
+    // 撤销后行从底部「已完成」组跳回「以后」组，列表视口停在底部：
+    // 行不在懒加载构建区里，按步向上滚直到行回到树里。
+    final listScrollable = find
+        .descendant(
+          of: find.byKey(const Key('actionList')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(row, -250, scrollable: listScrollable);
+    await ensureRowVisible(tester, id);
+    await waitFor(
+      tester,
+      find.descendant(of: row, matching: find.bySemanticsLabel('完成')),
+      reason: '撤销后行回未完成渲染（完成圈语义「完成」）',
+    );
+    await waitUntilGone(
+      tester,
+      find.descendant(of: row, matching: find.bySemanticsLabel('撤销完成')),
+      reason: '「已完成」组内不再有该条',
+    );
+
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await settle(tester);
+    expect(
+      inList('archiveCard', '开启档完成条目'),
+      findsNothing,
+      reason: '归档里该条同步消失（archived → active）',
+    );
+    // 还原：回行动页确认开关没受影响，再关掉（开关值跨测试存续）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ShadSwitch>(
+            find.byKey(const Key('switch-showCompleted')),
+          )
+          .value,
+      isTrue,
+      reason: '开关状态不受完成与撤销影响',
+    );
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    final db1 = await openDb();
+    final flagAfter = await db1.metaGet('showCompleted');
+    await db1.close();
+    expect(flagAfter, '0', reason: '测试收尾关闭开关');
+  });
 }

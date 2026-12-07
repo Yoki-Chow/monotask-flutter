@@ -230,6 +230,50 @@ class AppDatabase extends _$AppDatabase {
     return q.watch();
   }
 
+  /// 行动的已结清条目（filters.md show-completed「已完成」组的数据源）：
+  /// kind = action、status ∈ {completed, archived}，按完成时间倒序
+  ///（完成时间 = archivedAt；手动归档下停在 completed 没有 archivedAt，
+  /// 回退 updatedAt）。tagIDs 非空时按标签收窄，语义同 watchActionsTagged
+  ///（直接挂载 ∪ 父项目挂载）。
+  Stream<List<TaskItem>> watchActionsSettled({Set<String>? tagIDs}) {
+    final directTagged = tagIDs == null
+        ? null
+        : existsQuery(
+            selectOnly(itemTags)
+              ..addColumns([itemTags.tagID])
+              ..where(
+                itemTags.itemID.equalsExp(taskItems.id) &
+                    itemTags.tagID.isIn(tagIDs),
+              ),
+          );
+    final parentTagged = tagIDs == null
+        ? null
+        : existsQuery(
+            selectOnly(itemTags)
+              ..addColumns([itemTags.tagID])
+              ..where(
+                itemTags.itemID.equalsExp(taskItems.parentID) &
+                    itemTags.tagID.isIn(tagIDs),
+              ),
+          );
+    final q = select(taskItems)
+      ..where(
+        (t) =>
+            t.kind.equalsValue(Kind.action) &
+            t.status.isIn(['completed', 'archived']) &
+            (tagIDs == null
+                ? const Constant(true)
+                : (directTagged! | parentTagged!)),
+      )
+      ..orderBy([
+        (t) => OrderingTerm(
+          expression: coalesce([t.archivedAt, t.updatedAt]),
+          mode: OrderingMode.desc,
+        ),
+      ]);
+    return q.watch();
+  }
+
   /// 按标签筛选项目：直接挂载（项目可挂标签，无父级展开）。
   Stream<List<TaskItem>> watchProjectsTagged(Set<String> tagIDs) {
     final tagged = existsQuery(
