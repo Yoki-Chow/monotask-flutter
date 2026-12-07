@@ -536,8 +536,9 @@ class _ArchiveRow extends StatelessWidget {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
     final d = DateTime.fromMillisecondsSinceEpoch(item.updatedAt);
+    // UI-ARC-3 / UI-ARC-9：MM-dd 两位月份补零（P12-7 前 1-9 月少一位）。
     final doneAt =
-        '${d.month}-${d.day.toString().padLeft(2, '0')}';
+        '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
     // UI-ARC-4：循环旧实例非序列末端时恢复控件置灰禁用 + tooltip「已有后续实例」。
     final restoreControl = GestureDetector(
       key: Key('archive-restore-${item.id}'),

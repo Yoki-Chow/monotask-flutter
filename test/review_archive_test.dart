@@ -184,6 +184,31 @@ void main() {
     await closeDb(tester);
   });
 
+  testWidgets('UI-ARC-3 + UI-ARC-9：「完成了 MM-dd」月份两位补零', (tester) async {
+    final now = DateTime.now();
+    // 单位数月份（9 月 5 日）固定写进 updatedAt，断言与运行月无关。
+    // complete / archive 会把 updatedAt 打成当前时刻（archive.md Gotchas），
+    // 所以归档后再回写一次。
+    final sept = DateTime(now.year, 9, 5, 9, 30);
+    final a = await seedItem(
+      Kind.action,
+      '九月完成的行动',
+      updatedAt: sept.millisecondsSinceEpoch,
+    );
+    await archive(a);
+    await (db.update(db.taskItems)..where((t) => t.id.equals(a.id))).write(
+      TaskItemsCompanion(updatedAt: Value(sept.millisecondsSinceEpoch)),
+    );
+    await pumpApp(tester);
+    await openArchive(tester);
+    expect(
+      find.text('完成了 09-05'),
+      findsOneWidget,
+      reason: 'UI-ARC-3 / UI-ARC-9 MM-dd：月份两位补零（P12-7 前 1-9 月少一位）',
+    );
+    await closeDb(tester);
+  });
+
   testWidgets('archive 判据2/4：月度时间线、检索按类型分组、多选批量原路恢复', (tester) async {
     final now = DateTime.now();
     final lastMonth = DateTime(now.year, now.month - 1, 15, 9);

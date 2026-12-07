@@ -15,6 +15,14 @@ import 'harness.dart';
 void main() {
   windowsBinding();
 
+  Future<String> idOf(String title) async {
+    final db = await openDb();
+    final rows = await db.searchItems(title);
+    await db.close();
+    expect(rows, hasLength(1), reason: '种子唯一性：$title');
+    return rows.single.id;
+  }
+
   Future<void> goActions(WidgetTester tester) async {
     await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
     await settle(tester);
@@ -229,5 +237,41 @@ void main() {
     await waitFor(tester, inList('trashList', '每周复盘'),
         reason: '后继实例软删进回收站');
     await shot(tester, 'archive-03-end-restored-successor-trashed');
+  });
+
+  testWidgets('UI-ARC-3 + UI-ARC-9：归档行呈现类型字、标题、「完成了 MM-dd」与原路恢复控件', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await openArchive(tester);
+
+    // 种子归档两条：行内「完成了 MM-dd」都是两位月两位日的格式（补零逻辑的
+    // 单位数月份证明在主机侧 test/review_archive_test.dart，真实时钟在 12 月
+    // 造不出个位月）。
+    final archiveCard = find.byKey(const Key('archiveCard'));
+    expect(inList('archiveCard', '预约年度体检'), findsOneWidget);
+    expect(inList('archiveCard', '续订域名'), findsOneWidget);
+    expect(find.descendant(of: archiveCard, matching: find.text('行动')), findsWidgets);
+    final labels = tester
+        .widgetList<Text>(
+          find.descendant(of: archiveCard, matching: find.textContaining('完成了 ')),
+        )
+        .toList();
+    expect(
+      labels.length,
+      greaterThanOrEqualTo(2),
+      reason: '种子两条 + 前面测试可能新增的归档，各有「完成了 MM-dd」',
+    );
+    for (final t in labels) {
+      expect(
+        RegExp(r'^完成了 \d{2}-\d{2}$').hasMatch(t.data ?? ''),
+        isTrue,
+        reason: 'UI-ARC-9「完成了 MM-dd」两位月两位日（实际值 ${t.data}）',
+      );
+    }
+    final checkupId = await idOf('预约年度体检');
+    expect(find.byKey(Key('archive-restore-$checkupId')), findsOneWidget,
+        reason: 'UI-ARC-3 行尾「原路恢复」');
+    await shot(tester, 'archive-04-row-mmdd');
   });
 }
