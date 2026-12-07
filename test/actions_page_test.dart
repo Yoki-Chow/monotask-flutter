@@ -52,7 +52,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('判据 1：等待中 tab 只显示 kind = waiting 的条目，行动 tab 底部带等待中组', (
+  testWidgets('判据 1：行动列表底部带等待条目（无分组标题），切等待中经侧栏内置项只显示 kind = waiting', (
     tester,
   ) async {
     await db.createItem(kind: Kind.action, title: '一件行动');
@@ -62,22 +62,34 @@ void main() {
 
     await pumpApp(tester);
     await go(tester, '行动');
+    final list = find.byKey(const Key('actionList'));
+    expect(list, findsOneWidget);
+    expect(find.text('等甲回话'), findsOneWidget, reason: '等待条目列在行动列表底部');
     expect(
-      find.byKey(const Key('group-waiting')),
-      findsOneWidget,
-      reason: '行动列表底部有等待中组',
+      find.descendant(of: list, matching: find.text('等待中')),
+      findsNothing,
+      reason: '不显示分组标题（UI-ACT-4）',
     );
-    expect(find.text('等甲回话'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('route-actions')), matching: find.text('等待中')),
+      findsNothing,
+      reason: '页内没有「行动」「等待中」tab（UX-ACT-13）',
+    );
 
-    await tester.tap(find.byKey(const Key('tab-waiting')));
+    await tester.tap(find.byKey(const Key('saved-view-waiting')));
     await settle(tester);
     expect(find.byKey(const Key('waitingList')), findsOneWidget);
     expect(find.byKey(const Key('actionList')), findsNothing);
     expect(find.text('等甲回话'), findsOneWidget);
-    expect(find.text('一件行动'), findsNothing, reason: '等待中 tab 不显示行动');
+    expect(find.text('一件行动'), findsNothing, reason: '等待范围只显示 kind = waiting');
     expect(find.text('另一件行动'), findsNothing);
+    expect(
+      find.descendant(of: find.byKey(const Key('waitingList')), matching: find.text('等待中')),
+      findsNothing,
+      reason: '等待视图没有分组标题',
+    );
 
-    await tester.tap(find.byKey(const Key('tab-actions')));
+    await tester.tap(find.byKey(const Key('nav-item-0')));
     await settle(tester);
     expect(find.byKey(const Key('actionList')), findsOneWidget);
     await closeDb(tester);
@@ -110,7 +122,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('分组：今天 / 明天 / 以后 / 等待中，逾期归今天；行尾 chip 标签 / 项目 / 循环 / 时间', (
+  testWidgets('列表顺序：今天 / 明天 / 以后 / 等待中，逾期归今天，无分组标题；行尾 chip 标签 / 项目 / 循环 / 时间', (
     tester,
   ) async {
     final tagSvc = TagService(db);
@@ -144,31 +156,32 @@ void main() {
     await go(tester, '行动');
     final list = find.byKey(const Key('actionList'));
     expect(list, findsOneWidget);
-    for (final key in [
-      'group-today',
-      'group-tomorrow',
-      'group-later',
-      'group-waiting',
-    ]) {
+    for (final title in ['以后', '等待中']) {
       expect(
-        find.descendant(of: list, matching: find.byKey(Key(key))),
-        findsOneWidget,
-        reason: '分组 $key 存在',
+        find.descendant(of: list, matching: find.text(title)),
+        findsNothing,
+        reason: '不显示分组标题（UI-ACT-4）',
       );
     }
-    // 顺序：今天 → 明天 → 以后 → 等待中
-    final ys = [
-      for (final key in [
-        'group-today',
-        'group-tomorrow',
-        'group-later',
-        'group-waiting',
-      ])
-        tester.getTopLeft(find.byKey(Key(key))).dy,
-    ];
-    expect(ys[0], lessThan(ys[1]));
-    expect(ys[1], lessThan(ys[2]));
-    expect(ys[2], lessThan(ys[3]));
+    for (final prefix in ['今天 · ', '明天 · ']) {
+      expect(
+        find.descendant(of: list, matching: find.textContaining(prefix)),
+        findsNothing,
+        reason: '不显示分组标题（UI-ACT-4）',
+      );
+    }
+    // 顺序：今天（含逾期）→ 明天 → 以后（无日程排最后）→ 等待中
+    double dyOf(String id) => tester.getTopLeft(find.byKey(Key('task-row-$id'))).dy;
+    final tomorrowItem = (await db.searchItems('明天的事')).single;
+    final laterItem = (await db.searchItems('没日期的事')).single;
+    final waitingItem = (await db.searchItems('等待的事')).single;
+    final tomorrowY = dyOf(tomorrowItem.id);
+    final todayY = dyOf(todayItem.id);
+    // 逾期归今天段（scheduledAt 升序，逾期行在「今天的事」上方）。
+    expect(dyOf(overdue.id), lessThan(tomorrowY), reason: '逾期条目归今天段');
+    expect(todayY, lessThan(tomorrowY), reason: '今天段在明天段之前');
+    expect(tomorrowY, lessThan(dyOf(laterItem.id)), reason: '明天段在以后段之前');
+    expect(dyOf(laterItem.id), lessThan(dyOf(waitingItem.id)), reason: '以后段在等待段之前');
 
     final todayRow = find.byKey(Key('task-row-${todayItem.id}'));
     expect(
@@ -196,16 +209,6 @@ void main() {
       findsOneWidget,
       reason: '说明行',
     );
-    final overdueRow = find.byKey(Key('task-row-${overdue.id}'));
-    final overdueY = tester.getTopLeft(overdueRow).dy;
-    final todayHeaderY = tester
-        .getTopLeft(find.byKey(const Key('group-today')))
-        .dy;
-    final tomorrowHeaderY = tester
-        .getTopLeft(find.byKey(const Key('group-tomorrow')))
-        .dy;
-    expect(overdueY, greaterThan(todayHeaderY), reason: '逾期条目在「今天」组内');
-    expect(overdueY, lessThan(tomorrowHeaderY));
     await closeDb(tester);
   });
 
@@ -393,9 +396,9 @@ void main() {
     expect(find.byKey(const Key('batch-panel')), findsOneWidget);
     expect(find.text('已选择 3 项'), findsOneWidget, reason: 'UX-ACT-9 进入即全选当前列表');
     expect(
-      find.byKey(const Key('tab-actions')),
-      findsNothing,
-      reason: '多选时状态 tab 隐藏',
+      tester.getRect(find.byKey(const Key('selection-bar'))).top,
+      greaterThanOrEqualTo(tester.getRect(find.byKey(const Key('page-header'))).bottom),
+      reason: 'UI-ACT-2 选择条在页头下方',
     );
     expect(
       find.byKey(const Key('outline-action-multi')),
@@ -516,9 +519,9 @@ void main() {
     await settle(tester);
     expect((await db.taskItemById(a.id))!.scheduledAt, isNotNull);
     expect(
-      find.byKey(const Key('group-tomorrow')),
+      find.byKey(Key('task-row-${a.id}')),
       findsOneWidget,
-      reason: '改到明天后进「明天」组',
+      reason: '改到明天后仍按顺序渲染在列表里（今天 → 明天 → 以后，无分组标题）',
     );
 
     await selectBoth();
@@ -589,15 +592,29 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('筛选行收起键：隐藏筛选行，收起键移到 tab 行可再展开', (tester) async {
+  testWidgets('筛选行收起键：隐藏筛选行，收起键移到页头尾部（「新建行动」左侧）可再展开', (tester) async {
     await pumpApp(tester);
     await go(tester, '行动');
     expect(find.byKey(const Key('outline-action-multi')), findsOneWidget);
     await tester.tap(find.byKey(const Key('icon-button-collapse')));
     await settle(tester);
     expect(find.byKey(const Key('outline-action-multi')), findsNothing);
-    expect(find.byKey(const Key('icon-button-expand')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('icon-button-expand')));
+    final expand = find.byKey(const Key('icon-button-expand'));
+    expect(expand, findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('page-header')),
+        matching: expand,
+      ),
+      findsOneWidget,
+      reason: 'UI-ACT-3 展开键移到页头尾部',
+    );
+    expect(
+      tester.getRect(expand).right,
+      lessThanOrEqualTo(tester.getRect(find.byKey(const Key('newAction'))).left),
+      reason: '展开键在「新建行动」左侧',
+    );
+    await tester.tap(expand);
     await settle(tester);
     expect(find.byKey(const Key('outline-action-multi')), findsOneWidget);
     await closeDb(tester);
@@ -620,7 +637,11 @@ void main() {
       findsNothing,
       reason: '1024 隐藏筛选行',
     );
-    expect(find.byKey(const Key('tab-actions')), findsOneWidget);
+    expect(
+      find.byKey(const Key('tab-actions')),
+      findsNothing,
+      reason: '页内没有「行动」「等待中」tab（UI-ACT-4，任意宽度）',
+    );
 
     await pumpApp(tester, width: 800);
     await go(tester, '行动');

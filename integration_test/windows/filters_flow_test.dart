@@ -133,7 +133,11 @@ void main() {
       reason: 'UX-FLT-5 页面停留在行动，标题仍「行动」',
     );
     expect(find.byKey(const Key('waitingList')), findsOneWidget);
-    expect(find.byKey(const Key('group-waiting-only')), findsOneWidget);
+    expect(
+      find.descendant(of: find.byKey(const Key('waitingList')), matching: find.text('等待中')),
+      findsNothing,
+      reason: '等待视图没有分组标题（UI-ACT-4）',
+    );
     expect(find.byKey(const Key('actionList')), findsNothing);
     await shot(tester, 'filters-05-sidebar-waiting-view');
 
@@ -368,8 +372,8 @@ void main() {
     expect(saved['scope'], 'waiting', reason: 'AC-FLT-2 视图记录保存时的范围');
     final viewId = saved['id'] as String;
 
-    // 切走：回行动范围。
-    await tapAndWait(tester, find.byKey(const Key('tab-actions')));
+    // 切走：回行动范围（页内 tab 已取消，UX-FLT-5 唯一入口是侧栏；回行动范围点一级项）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
     await settle(tester);
     expect(find.byKey(const Key('actionList')), findsOneWidget);
     expect(find.byKey(const Key('waitingList')), findsNothing);

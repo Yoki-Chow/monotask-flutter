@@ -438,7 +438,7 @@ void main() {
     expect(waiting.status, Status.active);
 
     await go(tester, '行动');
-    await tester.tap(find.byKey(const Key('tab-waiting')));
+    await tester.tap(find.byKey(const Key('saved-view-waiting')));
     await settle(tester);
     expect(find.text('指派卡'), findsOneWidget);
     await closeDb(tester);

@@ -40,16 +40,35 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
   }
 
-  testWidgets('UX-ACT-1 + UI-ACT-1 + UI-ACT-4：进入行动页，列表按今天 / 明天 / 以后 / 等待中分组', (
+  testWidgets('UX-ACT-1 + UI-ACT-1 + UI-ACT-4 + UX-ACT-13：进入行动页，列表按今天 / 明天 / 以后 / 等待中排列，无分组标题无 tab', (
     tester,
   ) async {
     await launchApp(tester);
     await goActions(tester);
     expect(find.byKey(const Key('actionList')), findsOneWidget);
-    expect(find.byKey(const Key('group-today')), findsOneWidget);
-    expect(find.byKey(const Key('group-tomorrow')), findsNothing, reason: '种子里没有明天条目');
-    expect(find.byKey(const Key('group-later')), findsOneWidget);
-    expect(find.byKey(const Key('group-waiting')), findsOneWidget);
+    // 不显示分组标题（UI-ACT-4）：四组的标题文案在 actionList 内都不出现。
+    for (final title in ['以后', '等待中']) {
+      expect(
+        find.descendant(of: find.byKey(const Key('actionList')), matching: find.text(title)),
+        findsNothing,
+        reason: '不显示分组标题',
+      );
+    }
+    for (final prefix in ['今天 · ', '明天 · ']) {
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('actionList')),
+          matching: find.textContaining(prefix),
+        ),
+        findsNothing,
+        reason: '不显示分组标题',
+      );
+    }
+    // 页内没有「行动」「等待中」tab（UX-ACT-13）；侧栏的「等待中」在 nav-rail 下。
+    expect(
+      find.descendant(of: find.byKey(const Key('route-actions')), matching: find.text('等待中')),
+      findsNothing,
+    );
     expect(
       find.descendant(
         of: find.byKey(const Key('actionList')),
@@ -58,6 +77,33 @@ void main() {
       findsOneWidget,
     );
     expect(inList('actionList', '等装修队回报价单'), findsOneWidget, reason: '等待条目在行动列表底部');
+    // 顺序（UI-ACT-4）：今天 → 以后（有日程在前、无日程在后）→ 等待中。
+    // 同段内同日程的行按 id 兜底，不断言相对顺序（地图 README 基线前提）。
+    double dy(String id) => tester.getTopLeft(find.byKey(Key('task-row-$id'))).dy;
+    final todayId = await idOf('回复张老师关于家长会的事', Kind.action);
+    final scheduledLaterIds = [
+      await idOf('买猫粮', Kind.action),
+      await idOf('订机票', Kind.action),
+      await idOf('每周复盘', Kind.action),
+    ];
+    final unscheduledIds = [
+      await idOf('列出候选机型与评测', Kind.action),
+      await idOf('等促销下单', Kind.action),
+      await idOf('迁移数据与旧机清理', Kind.action),
+      await idOf('排三天行程单', Kind.action),
+    ];
+    final waitingId = await idOf('等装修队回报价单', Kind.waiting);
+    for (final id in scheduledLaterIds) {
+      expect(dy(todayId), lessThan(dy(id)), reason: '今天段在最上');
+    }
+    for (final scheduled in scheduledLaterIds) {
+      for (final unscheduled in unscheduledIds) {
+        expect(dy(scheduled), lessThan(dy(unscheduled)), reason: '有日程的以后段在无日程行动之前');
+      }
+    }
+    for (final id in unscheduledIds) {
+      expect(dy(id), lessThan(dy(waitingId)), reason: '等待段在最末');
+    }
     await shot(tester, 'actions-01-list');
   });
 
@@ -368,6 +414,143 @@ void main() {
     await shot(tester, 'actions-05-completed-style');
   });
 
+  testWidgets('UI-ACT-13 + UI-ACT-15：今日清空出 successSoft 横幅与灰字完成行，横幅判定乐观，有完成行不出空态', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 上一步（UI-ACT-6 测试）已把今天唯一条目「回复张老师关于家长会的事」
+    // 完成提交（自动归档）：今天段为空且当天有已结条目，横幅立即成立。
+    expect(find.byKey(const Key('banner-today')), findsOneWidget);
+    expect(
+      find.text('今天全部完成 · 以后还有 7 条行动'),
+      findsOneWidget,
+      reason: 'UI-ACT-15 第二档文案：以后还有 7 条（3 条带日程 + 4 条无日程）',
+    );
+    final doneId = await idOf('回复张老师关于家长会的事', Kind.action);
+    final doneRow = find.byKey(Key('task-row-$doneId'));
+    expect(
+      find.descendant(of: doneRow, matching: find.byIcon(LucideIcons.check)),
+      findsOneWidget,
+      reason: '今天段顶部列灰字完成行',
+    );
+    expect(
+      tester.getTopLeft(doneRow).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(Key('task-row-${await idOf('买猫粮', Kind.action)}'))).dy,
+      ),
+      reason: '完成行留在列表顶部（今天段）',
+    );
+    expect(find.byKey(const Key('state-empty')), findsNothing, reason: '有完成行不出空态');
+    await shot(tester, 'actions-17-today-clear-banner');
+
+    // 横幅判定乐观：造一条今天条目，完成态出现即保持横幅，计数不变（不等提交点）。
+    String navCount() => tester
+        .widget<Text>(
+          find.descendant(
+            of: find.byKey(const Key('nav-item-0')),
+            matching: find.textContaining(RegExp(r'^\d+$')),
+          ),
+        )
+        .data!;
+    expect(navCount(), '7', reason: '当前活跃行动 7 条（种子 8 条减已归档的今天条目）');
+    await tapAndWait(tester, find.byKey(const Key('newAction')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('newAction-input')), '今日清空条目');
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('newAction-confirm')));
+    await settle(tester);
+    final freshId = await idOf('今日清空条目', Kind.action);
+    expect(navCount(), '8', reason: '新建后计数 8');
+    await tapAndWait(tester, find.byKey(Key('task-row-$freshId')));
+    await settle(tester);
+    await tapAndWait(
+      tester,
+      find.descendant(
+        of: find.byKey(const Key('detail-panel')),
+        matching: find.text('设为今天'),
+      ),
+    );
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detail-panel-close')));
+    await settle(tester);
+    final freshRow = find.byKey(Key('task-row-$freshId'));
+    await ensureRowVisible(tester, freshId);
+    await tapAndWait(
+      tester,
+      find.descendant(of: freshRow, matching: find.byKey(const Key('completeDot'))),
+    );
+    await settle(tester);
+    expect(find.byKey(const Key('banner-today')), findsOneWidget, reason: '横幅判定乐观：完成态出现即成立');
+    expect(navCount(), '8', reason: 'AC-ACT-6 计数跟随数据库，提交点前不变');
+    expect(
+      tester.getTopLeft(freshRow).dy,
+      lessThan(
+        tester.getTopLeft(find.byKey(Key('task-row-${await idOf('买猫粮', Kind.action)}'))).dy,
+      ),
+      reason: '乐观完成行留在今天段（列表顶部）',
+    );
+
+    // 窗口内撤销丢弃，再经详情面板把这条清理进回收站（还原 7 条的起点）。
+    await tapAndWait(
+      tester,
+      find.descendant(of: freshRow, matching: find.byKey(const Key('completeDot'))),
+    );
+    await settle(tester);
+    expect(navCount(), '8', reason: '撤销即丢弃，无写入');
+    await tapAndWait(tester, freshRow);
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detailDelete')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detailDeleteConfirm-confirm')));
+    await settle(tester);
+    await waitUntilGone(tester, freshRow, reason: '清理后列表不再有它');
+    expect(navCount(), '7', reason: '清理后回到 7 条（后面的多选测试按这个数断言）');
+  });
+
+  testWidgets('UI-ACT-3 + UX-ACT-5：点行打开详情面板再收起；筛选行收起后展开键移到页头尾部、新建行动左侧，可再展开', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 点行打开详情，收起（UX-ACT-5）。
+    final catFoodId = await idOf('买猫粮', Kind.action);
+    await ensureRowVisible(tester, catFoodId);
+    await tapAndWait(tester, find.byKey(Key('task-row-$catFoodId')));
+    await settle(tester);
+    final panel = find.byKey(const Key('detail-panel'));
+    expect(panel, findsOneWidget);
+    expect(
+      find.descendant(of: panel, matching: find.text('买猫粮')),
+      findsOneWidget,
+    );
+    await tapAndWait(tester, find.byKey(const Key('detail-panel-close')));
+    await waitUntilGone(tester, panel, reason: '详情面板收起');
+
+    // 筛选行收起（UI-ACT-3）：展开键移到页头尾部、「新建行动」左侧。
+    await tapAndWait(tester, find.byKey(const Key('icon-button-collapse')));
+    await settle(tester);
+    expect(find.byKey(const Key('outline-action-multi')), findsNothing);
+    final expand = find.byKey(const Key('icon-button-expand'));
+    expect(expand, findsOneWidget, reason: '页头与列表之间只有这一个展开键');
+    expect(
+      find.descendant(of: find.byKey(const Key('page-header')), matching: expand),
+      findsOneWidget,
+      reason: 'UI-ACT-3 展开键在页头尾部',
+    );
+    expect(
+      tester.getRect(expand).right,
+      lessThanOrEqualTo(tester.getRect(find.byKey(const Key('newAction'))).left),
+      reason: '展开键在「新建行动」左侧',
+    );
+    await shot(tester, 'actions-18-collapse-expand-in-header');
+    await tapAndWait(tester, expand);
+    await settle(tester);
+    expect(find.byKey(const Key('outline-action-multi')), findsOneWidget, reason: '再点恢复筛选行');
+  });
+
   testWidgets('UX-ACT-9 + UI-ACT-2 + UI-ACT-7：点「多选」进入即全选当前列表，点行切换选中，Esc 退出', (
     tester,
   ) async {
@@ -384,7 +567,11 @@ void main() {
       '已选择 7 项',
       reason: 'UX-ACT-9 进入即全选当前列表',
     );
-    expect(find.byKey(const Key('tab-actions')), findsNothing, reason: '多选时状态 tab 隐藏');
+    expect(
+      tester.getRect(find.byKey(const Key('selection-bar'))).top,
+      greaterThanOrEqualTo(tester.getRect(find.byKey(const Key('page-header'))).bottom),
+      reason: 'UI-ACT-2 选择条在页头下方',
+    );
 
     final id = await idOf('列出候选机型与评测', Kind.action);
     await ensureRowVisible(tester, id);
@@ -523,10 +710,11 @@ void main() {
     await launchApp(tester);
     await goActions(tester);
 
-    String tabCount() => tester
+    // 行动计数读侧栏一级项（页内 tab 已取消，UI-ACT-4）。
+    String navCount() => tester
         .widget<Text>(
           find.descendant(
-            of: find.byKey(const Key('tab-actions')),
+            of: find.byKey(const Key('nav-item-0')),
             matching: find.textContaining(RegExp(r'^\d+$')),
           ),
         )
@@ -543,7 +731,7 @@ void main() {
 
     await tapAndWait(tester, dot);
     await settle(tester);
-    expect(tabCount(), '1', reason: 'AC-ACT-6 乐观完成态下行动计数不变（前面的测试已清空种子行动，新建后为 1；计数跟随数据库，不等提交点）');
+    expect(navCount(), '1', reason: 'AC-ACT-6 乐观完成态下行动计数不变（前面的测试已清空种子行动，新建后为 1；计数跟随数据库，不等提交点）');
     expect(
       find.descendant(of: row, matching: find.byIcon(LucideIcons.check)),
       findsOneWidget,
@@ -567,7 +755,7 @@ void main() {
     final afterUndo = await db2.taskItemById(id);
     await db2.close();
     expect(afterUndo!.status.name, 'active', reason: '撤销即丢弃：不写库，条目回未完成');
-    expect(tabCount(), '1', reason: '撤销后计数仍不变');
+    expect(navCount(), '1', reason: '撤销后计数仍不变');
     await shot(tester, 'actions-08-undo-window-discarded');
 
     // 不撤销：真实时钟过 3 秒窗口，提交点落库，条目离场进归档。
@@ -738,6 +926,16 @@ void main() {
       ),
     );
     await settle(tester);
+    // 先等「设为今天」写库并刷新条目流（行尾出现时间 chip），否则循环弹窗
+    // 拿到的 item 还没有日程，「保存」被禁用（实机复现过一次的竞态）。
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(Key('task-row-$reviewId')),
+        matching: find.text('09:00'),
+      ),
+      reason: '设为今天已写库并刷新流，循环弹窗据此启用「保存」',
+    );
     await tapAndWait(tester, find.byKey(const Key('detailRecurrenceEdit')));
     await settle(tester);
     await tester.enterText(find.byKey(const Key('recurrence-input')), '7');
@@ -854,6 +1052,15 @@ void main() {
       ),
     );
     await settle(tester);
+    // 同上：等流刷新（行尾时间 chip）再开循环弹窗，避免「保存」被禁用的竞态。
+    await waitFor(
+      tester,
+      find.descendant(
+        of: find.byKey(Key('task-row-$id')),
+        matching: find.text('09:00'),
+      ),
+      reason: '设为今天已写库并刷新流，循环弹窗据此启用「保存」',
+    );
     await tapAndWait(tester, find.byKey(const Key('detailRecurrenceEdit')));
     await settle(tester);
     await tester.enterText(find.byKey(const Key('recurrence-input')), '7');
@@ -944,10 +1151,11 @@ void main() {
     await launchApp(tester);
     await goActions(tester);
 
-    String tabCount() => tester
+    // 行动计数读侧栏一级项（页内 tab 已取消，UI-ACT-4）。
+    String navCount() => tester
         .widget<Text>(
           find.descendant(
-            of: find.byKey(const Key('tab-actions')),
+            of: find.byKey(const Key('nav-item-0')),
             matching: find.textContaining(RegExp(r'^\d+$')),
           ),
         )
@@ -974,14 +1182,14 @@ void main() {
       matching: find.byKey(const Key('completeDot')),
     );
 
-    final before = int.parse(tabCount());
+    final before = int.parse(navCount());
     await ensureRowVisible(tester, id);
     await tapAndWait(tester, dot);
     // 跳过撤销窗口：完成立即到提交点写库（自动归档 → archived）。
     final status = await pollStatus(id, 'archived');
     expect(status, 'archived', reason: 'AC-ACT-7 开启档完成即写库，不经 3 秒窗口');
     await settle(tester);
-    expect(int.parse(tabCount()), before - 1, reason: '行动计数随之减少');
+    expect(int.parse(navCount()), before - 1, reason: '行动计数随之减少');
 
     // 条目归入列表底部「已完成」组，行样式同 UI-ACT-6（完成圈可访问名「撤销完成」）。
     expect(find.byKey(const Key('group-completed')), findsOneWidget);

@@ -92,18 +92,14 @@ void main() {
 
     await go(tester, '行动');
     expect(
-      find.byKey(const Key('group-today')),
-      findsNothing,
-      reason: '去行动进的是垃圾箱，今天组不出现',
-    );
-    expect(
-      find.byKey(const Key('group-waiting')),
+      find.text('去等待'),
       findsOneWidget,
-      reason: '行动列表底部仍带等待中组（01-行动 基础页）',
+      reason: '行动列表底部列等待条目（无分组标题，01-行动 基础页）',
     );
     expect(find.text('去行动'), findsNothing);
-    await tester.tap(find.byKey(const Key('tab-waiting')));
+    await tester.tap(find.byKey(const Key('saved-view-waiting')));
     await settle(tester);
+    expect(find.byKey(const Key('waitingList')), findsOneWidget);
     expect(find.text('去等待'), findsOneWidget);
 
     await go(tester, '回收站');

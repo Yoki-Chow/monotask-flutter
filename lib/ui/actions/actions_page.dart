@@ -39,9 +39,10 @@ class _PendingCompletion {
 
 /// 行动页（01-行动 13 个状态页 / actions.md）。
 /// 顶栏：标题 + 页内搜索（含归档、不含垃圾箱）+ 列表/日程分段 + 新建行动；
-/// 状态 tab：行动 / 等待中；筛选行：全部 / 标签下拉 / 保存为清单视图 / 多选 / 收起。
-/// 列表按 今天 / 明天 / 以后 / 等待中 分组；今天清空时显示完成横幅；
-/// 全部清空显示空态；首帧骨架；流报错显示重试态；写失败右下角 toast。
+/// 筛选行：全部 / 标签下拉 / 保存为清单视图 / 多选 / 收起（收起后展开键移到页头尾部）。
+/// 列表按 今天 / 明天 / 以后 / 等待中 排列（不显示分组标题，底部「已完成」组保留标题）；
+/// 今天清空时显示完成横幅；全部清空显示空态；首帧骨架；流报错显示重试态；
+/// 写失败右下角 toast。等待中范围只经侧栏内置清单视图进入（UX-ACT-13）。
 /// 标签筛选的唯一事实源是路由参数（[TagFilterArg] / [SavedViewArg]），
 /// 侧栏标签项、清单视图与页内下拉三处入口都经 [AppRouter.enter] 落到同一个 arg。
 /// 多选模式由筛选行「多选」或 Ctrl+A 进入，Esc 退出（经 [PageHotkeys] 接管壳层按键）。
@@ -135,7 +136,6 @@ class _ActionsPageState extends State<ActionsPage> {
   Map<String, String> _projectTitles = {};
   List<TaskItem> _waiting = [];
   List<TaskItem> _settledToday = [];
-  int _actionsCount = 0;
 
   PageHotkeys? _hotkeys;
 
@@ -153,7 +153,6 @@ class _ActionsPageState extends State<ActionsPage> {
       (list) => _projectTitles = {for (final p in list) p.id: p.title},
     );
     _listen(widget.db.watchWaiting(), (list) => _waiting = list);
-    _listen(widget.db.watchActions(), (list) => _actionsCount = list.length);
     widget.db.metaGet('showCompleted').then((v) {
       if (mounted) setState(() => _showCompleted = v == '1');
     });
@@ -315,17 +314,6 @@ class _ActionsPageState extends State<ActionsPage> {
           if (!mounted) return;
           setState(() => _settled = items);
         });
-  }
-
-  void _switchScope(_Scope scope) {
-    if (scope == _scope) return;
-    // 切出行动列表同样到提交点（actions.md：撤销窗口结束 / 离开行动列表先到者）。
-    _flushPendingToCommitPoint();
-    setState(() {
-      _scope = scope;
-      _selected.clear();
-      _resubscribe();
-    });
   }
 
   // ---- 筛选 ----
@@ -712,7 +700,7 @@ class _ActionsPageState extends State<ActionsPage> {
         children: [
           _header(layout),
           const SizedBox(height: 36),
-          if (_multiSelect) _selectionBar(layout) else _tabsRow(layout),
+          if (_multiSelect) _selectionBar(layout),
           if (showChrome && !_chromeCollapsed) ...[
             const SizedBox(height: AppTokens.space4),
             _filterRow(),
@@ -797,6 +785,11 @@ class _ActionsPageState extends State<ActionsPage> {
           ),
           const SizedBox(width: AppTokens.space3),
         ],
+        // 筛选行收起后展开键移到页头尾部、「新建行动」左侧（UI-ACT-3）。
+        if (layout == ShellLayout.wide && _chromeCollapsed) ...[
+          _collapseButton(),
+          const SizedBox(width: AppTokens.space3),
+        ],
         ShadButton(
           key: const Key('newAction'),
           leading: const Icon(LucideIcons.plus, size: 14),
@@ -804,36 +797,6 @@ class _ActionsPageState extends State<ActionsPage> {
           child: Text(layout == ShellLayout.wide ? '新建行动' : '新建'),
         ),
       ],
-    );
-  }
-
-  Widget _tabsRow(ShellLayout layout) {
-    return SizedBox(
-      height: AppTokens.filterRowHeight,
-      child: Row(
-        children: [
-          StatusTab(
-            label: '行动',
-            count: '$_actionsCount',
-            selected: _scope == _Scope.actions,
-            keyName: 'actions',
-            onTap: () => _switchScope(_Scope.actions),
-          ),
-          const SizedBox(width: AppTokens.space2),
-          StatusTab(
-            label: '等待中',
-            count: '${_waiting.length}',
-            icon: LucideIcons.hourglass,
-            selected: _scope == _Scope.waiting,
-            keyName: 'waiting',
-            onTap: () => _switchScope(_Scope.waiting),
-          ),
-          if (layout == ShellLayout.wide && _chromeCollapsed) ...[
-            const Spacer(),
-            _collapseButton(),
-          ],
-        ],
-      ),
     );
   }
 
@@ -1215,22 +1178,18 @@ class _ActionsPageState extends State<ActionsPage> {
       }
     }
 
+    // 列表按 今天 → 明天 → 以后 → 等待中 排列，不显示分组标题（UI-ACT-4）；
+    // 底部「已完成」组保留标题（UI-FLT-6）。
     final children = <Widget>[];
     if (_scope == _Scope.actions) {
       if (todayItems.isNotEmpty || _settledToday.isNotEmpty) {
-        children.add(
-          _GroupHeader(
-            key: const Key('group-today'),
-            title: '今天 · ${_dateLabel(today, weekday: true)}',
-          ),
-        );
         for (final item in activeToday) {
           children.add(_row(item));
         }
         for (final item in optimisticToday) {
           children.add(_row(item, completed: true));
         }
-        // 关闭档：今天组收灰字完成行（UI-ACT-13）。开启档已结清条目统一
+        // 关闭档：今天段收灰字完成行（UI-ACT-13）。开启档已结清条目统一
         // 归列表底部「已完成」组，这里不再重复渲染。
         if (activeToday.isEmpty && optimisticToday.isEmpty && !_showCompleted) {
           for (final item in _settledToday) {
@@ -1239,27 +1198,11 @@ class _ActionsPageState extends State<ActionsPage> {
         }
         if (banner != null) children.add(_Banner(banner));
       }
-      if (tomorrowItems.isNotEmpty) {
-        children.add(
-          _GroupHeader(
-            key: const Key('group-tomorrow'),
-            title: '明天 · ${_dateLabel(tomorrow)}',
-          ),
-        );
-        children.addAll(tomorrowItems.map(_row));
+      children.addAll(tomorrowItems.map(_row));
+      for (final item in laterItems) {
+        children.add(_row(item, dimmed: item.scheduledAt == null));
       }
-      if (laterItems.isNotEmpty) {
-        children.add(const _GroupHeader(key: Key('group-later'), title: '以后'));
-        for (final item in laterItems) {
-          children.add(_row(item, dimmed: item.scheduledAt == null));
-        }
-      }
-      if (waiting.isNotEmpty) {
-        children.add(
-          const _GroupHeader(key: Key('group-waiting'), title: '等待中'),
-        );
-        children.addAll(waiting.map((i) => _row(i, dimmed: true)));
-      }
+      children.addAll(waiting.map((i) => _row(i, dimmed: true)));
       // 「已完成」组（UI-FLT-6 / AC-FLT-5）：completed + archived，
       // 按完成时间倒序（流内排序），行样式同 UI-ACT-6。
       if (_showCompleted && _settled.isNotEmpty) {
@@ -1271,9 +1214,6 @@ class _ActionsPageState extends State<ActionsPage> {
         }
       }
     } else {
-      children.add(
-        const _GroupHeader(key: Key('group-waiting-only'), title: '等待中'),
-      );
       children.addAll(items.map((i) => _row(i, dimmed: true)));
     }
 
@@ -1326,11 +1266,6 @@ class _ActionsPageState extends State<ActionsPage> {
       onChecked: (_) => _toggleSelect(id),
     );
   }
-
-  static const _weekdays = ['一', '二', '三', '四', '五', '六', '日'];
-
-  static String _dateLabel(DateTime d, {bool weekday = false}) =>
-      '${d.month}月${d.day}日${weekday ? ' 周${_weekdays[d.weekday - 1]}' : ''}';
 }
 
 /// 分组标题（01-行动 318,274 1072x26：「今天 · 11月21日 周六」14/600，高 26）。
