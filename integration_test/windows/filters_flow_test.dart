@@ -80,7 +80,7 @@ void main() {
 
   /// 设置页两栏布局：先点分类「回顾与归档」，再开「归档方式」下拉选「手动归档」。
   Future<void> pickManualArchive(WidgetTester tester) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     expect(find.byKey(const Key('route-settings')), findsOneWidget);
     await tapAndWait(tester, find.byKey(const Key('settings-category-reviewArchive')));
@@ -93,7 +93,7 @@ void main() {
 
   /// 经设置页「标签管理」造一个标签（用户路径），返回 tagId。
   Future<String> createTagViaSettings(WidgetTester tester, String name) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);
@@ -211,8 +211,6 @@ void main() {
     expect(inList('actionList', '开启档甲'), findsOneWidget);
     expect(inList('actionList', '开启档乙'), findsOneWidget);
     expect(inList('actionList', '预约年度体检'), findsOneWidget);
-    expect(inList('actionList', '续订域名'), findsOneWidget);
-
     // 按完成时间倒序：乙（最后完成）→ 甲 → 种子归档（启动时归档）。
     double dyOf(Finder f) => tester.getTopLeft(f).dy;
     expect(
@@ -225,6 +223,10 @@ void main() {
       lessThan(dyOf(inList('actionList', '预约年度体检'))),
       reason: 'completed 条目在启动时归档的 archived 条目之上',
     );
+    // 续订域名是已完成组最后一行，列表懒构建时可能还没造出来：滚到底再断言。
+    await tester.drag(find.byKey(const Key('actionList')), const Offset(0, -600));
+    await settle(tester);
+    expect(inList('actionList', '续订域名'), findsOneWidget);
 
     // 行样式同 UI-ACT-6：完成圈 success 绿底白勾、标题 textFaint 无删除线。
     final colors = routeColors(tester, 'actions');

@@ -58,7 +58,7 @@ void main() {
 
   testWidgets('写入失败出错误 toast，重试成功落库', (tester) async {
     await pumpApp(tester);
-    await tester.tap(find.byKey(const Key('nav-item-4')));
+    await tester.tap(find.byKey(const Key('nav-item-3')));
     await settle(tester);
     // 两栏布局：减压出口开关在「收集」分类页里。
     await tester.tap(find.byKey(const Key('settings-category-collect')));

@@ -54,8 +54,8 @@ void main() {
     return status;
   }
 
-  Future<void> goNav(WidgetTester tester, int index, String route) async {
-    await tapAndWait(tester, find.byKey(Key('nav-item-$index')));
+  Future<void> goNav(WidgetTester tester, String navKey, String route) async {
+    await tapAndWait(tester, find.byKey(Key(navKey)));
     await settle(tester);
     expect(find.byKey(Key('route-$route')), findsOneWidget);
   }
@@ -123,14 +123,9 @@ void main() {
     await settle(tester);
   }
 
-  /// 归档详情入口（沉淀页 → 归档卡 → 打开归档）。
+  /// 归档入口（侧栏「沉淀」分区的「归档」）。
   Future<void> openArchive(WidgetTester tester) async {
-    await goNav(tester, 3, 'boxes');
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
-    await settle(tester);
-    expect(find.byKey(const Key('route-archive')), findsOneWidget);
+    await goNav(tester, 'nav-archive', 'archive');
   }
 
   /// 点输入框拿回焦点再输入，输入后核对控制器文本（IME client 附加有一帧延迟，
@@ -170,7 +165,7 @@ void main() {
     String? childOf,
     required String name,
   }) async {
-    await goNav(tester, 4, 'settings');
+    await goNav(tester, 'nav-item-3', 'settings');
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);
     final key = groupName != null
@@ -332,13 +327,13 @@ void main() {
     expect(waitingRow.status, Status.active);
 
     // 项目页：换新笔记本电脑的 projectChildren 多一条。
-    await goNav(tester, 1, 'projects');
+    await goNav(tester, 'nav-item-1', 'projects');
     await tapAndWait(tester, find.byKey(Key('project-row-$laptopId')));
     await settle(tester);
     expect(inList('projectChildren', queue[1].title), findsOneWidget);
 
     // 完成「旅程-买牛奶」：过撤销窗口提交，默认自动归档直达 archived。
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     await completeRow(tester, milkId);
     await waitUntilGone(tester, find.byKey(Key('task-row-$milkId')), reason: '提交后离场');
     expect(await pollStatus(milkId, 'archived'), 'archived');
@@ -361,7 +356,7 @@ void main() {
     expect(restored.status, Status.active, reason: '原路恢复回活跃');
     expect(restored.archivedAt, isNull, reason: '恢复清归档时间');
 
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     expect(inList('actionList', '旅程-买牛奶'), findsOneWidget, reason: '回到行动列表');
     await shot(tester, 'journeys-04-restored');
   });
@@ -370,7 +365,7 @@ void main() {
     tester,
   ) async {
     await launchApp(tester);
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
 
     // 库里「每周复盘」全部实例（唯一种子循环行动，各实例同标题）。
     Future<List<({String id, String status, String? spawnedFromID})>>
@@ -477,10 +472,8 @@ void main() {
     await waitUntilGone(tester, find.byKey(const Key('detail-panel')));
     expect((await rowOf(deletedInboxId)).status, Status.trashed);
 
-    // 回收站可见两条来源（列表入口全局唯一，沉淀页）。
-    await goNav(tester, 3, 'boxes');
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
-    await settle(tester);
+    // 回收站可见两条来源（列表入口全局唯一，侧栏「沉淀」分区的「回收站」）。
+    await goNav(tester, 'nav-trash', 'trash');
     expect(inList('trashList', '旅程-删除样例甲'), findsOneWidget);
     expect(inList('trashList', deletedInboxTitle), findsOneWidget);
     await shot(tester, 'journeys-07-trash-sources');
@@ -490,9 +483,7 @@ void main() {
     final freshId = await makeTrashProbe('旅程-清理探针-29天', 29);
     await setCleanupGate('30', 31);
     await launchApp(tester);
-    await goNav(tester, 3, 'boxes');
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
-    await settle(tester);
+    await goNav(tester, 'nav-trash', 'trash');
     expect(inList('trashList', '旅程-清理探针-31天'), findsNothing, reason: '超期物理清除');
     expect(inList('trashList', '旅程-清理探针-29天'), findsOneWidget, reason: '未超期保留');
     expect(inList('trashList', deletedInboxTitle), findsOneWidget, reason: '近期删除不受影响');
@@ -514,7 +505,7 @@ void main() {
     tester,
   ) async {
     await launchApp(tester);
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     final idA = await newAction(tester, '旅程-批量甲');
     final idB = await newAction(tester, '旅程-批量乙');
 
@@ -601,7 +592,7 @@ void main() {
     expect(tags.firstWhere((t) => t.id == deepId).parentID, groupId, reason: '子标签归属组');
 
     // 编辑中打标签：行动挂子标签「工作/深排」、组「工作」、独立「在家中」。
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     final machineId = await idOf('列出候选机型与评测', Kind.action);
     final teacherId = await idOf('回复张老师关于家长会的事', Kind.action);
     final catId = await idOf('买猫粮', Kind.action);
@@ -622,7 +613,7 @@ void main() {
     await settle(tester);
 
     // 重命名随全部挂载条目生效（输入框预填旧名，enterText 整体替换）。
-    await goNav(tester, 4, 'settings');
+    await goNav(tester, 'nav-item-3', 'settings');
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);
     await scrollToAndTap(tester, 'renameTag-$homeId');
@@ -648,7 +639,7 @@ void main() {
     expect(listed.where((t) => t.id == homeId), isEmpty, reason: 'allTags 过滤 deleted');
     expect(deleted!.deleted, isTrue, reason: '软删除留 tombstone');
 
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     await scrollRowIntoView(tester, catId);
     expect(
       find.descendant(
@@ -665,7 +656,7 @@ void main() {
     final dbE = await openDb();
     await dbE.metaSet('exportDir', exportDir);
     await dbE.close();
-    await goNav(tester, 4, 'settings');
+    await goNav(tester, 'nav-item-3', 'settings');
     // 导出行在「数据与导出」分类；设置页重进默认落「外观」，先切分类。
     await tapAndWait(tester, find.byKey(const Key('settings-category-dataExport')));
     await settle(tester);
@@ -711,7 +702,7 @@ void main() {
 
     // 恢复到收集：项目「五一家庭旅行」详情「降级到收件箱」。
     final tripId = await idOf('五一家庭旅行', Kind.project);
-    await goNav(tester, 1, 'projects');
+    await goNav(tester, 'nav-item-1', 'projects');
     await tapAndWait(tester, find.byKey(Key('project-row-$tripId')));
     await settle(tester);
     expect(
@@ -727,14 +718,12 @@ void main() {
     expect(trip.status, Status.inbox);
     expect(trip.parentID, isNull, reason: '脱离项目挂载');
     expect(trip.scheduledAt, isNull, reason: '清日程时间');
-    await goNav(tester, 2, 'collect');
+    await goNav(tester, 'nav-item-2', 'collect');
     expect(inList('inboxList', '五一家庭旅行'), findsOneWidget);
     await shot(tester, 'journeys-13-demote-to-inbox');
 
     // 回收站恢复回原处：旅程 3 经详情删除的收件样例回收件箱。
-    await goNav(tester, 3, 'boxes');
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
-    await settle(tester);
+    await goNav(tester, 'nav-trash', 'trash');
     expect(inList('trashList', deletedInboxTitle), findsOneWidget);
     await tapAndWait(tester, find.byKey(Key('restore-$deletedInboxId')));
     await waitUntilGone(tester, inList('trashList', deletedInboxTitle));
@@ -743,7 +732,7 @@ void main() {
     expect(sample.status, Status.inbox);
     expect(sample.trashedAt, isNull);
     expect(sample.statusBeforeTrash, isNull, reason: '恢复清 statusBeforeTrash');
-    await goNav(tester, 2, 'collect');
+    await goNav(tester, 'nav-item-2', 'collect');
     expect(inList('inboxList', deletedInboxTitle), findsOneWidget);
     await shot(tester, 'journeys-14-restore-paths');
   });
@@ -781,7 +770,7 @@ void main() {
     await settle(tester);
 
     // 完成 → 归档 → 原路恢复。
-    await goNav(tester, 0, 'actions');
+    await goNav(tester, 'nav-item-0', 'actions');
     await completeRow(tester, offlineId);
     await waitUntilGone(tester, find.byKey(Key('task-row-$offlineId')));
     expect(await pollStatus(offlineId, 'archived'), 'archived');
@@ -792,7 +781,7 @@ void main() {
     await tapAndWait(tester, find.byKey(Key('archive-restore-$offlineId')));
     await waitFor(tester, find.text('已恢复到「行动」'));
     expect(await pollStatus(offlineId, 'active'), 'active');
-    await goNav(tester, 2, 'collect');
+    await goNav(tester, 'nav-item-2', 'collect');
     expectLocalOnly();
     // 断网与之后的同步属 OS 能力 + 通道未实现，BLOCKED（data-sync.md Gotchas）；
     // App 无网络依赖，不改网络状态走完全程等价于离线。

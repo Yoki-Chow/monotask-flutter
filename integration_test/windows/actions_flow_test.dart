@@ -581,11 +581,7 @@ void main() {
     await db3.close();
     expect(committed!.archivedAt, isNotNull, reason: '归档时间一并落列');
 
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(
       find.byKey(Key('archive-restore-$id')),
@@ -1038,11 +1034,7 @@ void main() {
       reason: '「已完成」组内不再有该条',
     );
 
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(
       inList('archiveCard', '开启档完成条目'),

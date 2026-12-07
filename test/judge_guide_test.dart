@@ -56,14 +56,19 @@ void main() {
   }
 
   Future<void> go(WidgetTester tester, String label) async {
-    final idx = switch (label) {
-      '行动' => 0,
-      '项目' => 1,
-      '收集' => 2,
-      '沉淀' => 3,
-      _ => 4,
+    final key = switch (label) {
+      '行动' => 'nav-item-0',
+      '项目' => 'nav-item-1',
+      '收集' => 'nav-item-2',
+      '设置' => 'nav-item-3',
+      '未来可能会' => 'nav-someday',
+      '参考资料' => 'nav-reference',
+      '归档' => 'nav-archive',
+      '回收站' => 'nav-trash',
+      '回顾' => 'nav-review',
+      _ => 'nav-item-3',
     };
-    await tester.tap(find.byKey(Key('nav-item-$idx')));
+    await tester.tap(find.byKey(Key(key)));
     await settle(tester);
   }
 
@@ -156,16 +161,12 @@ void main() {
     final someday = (await db.taskItemById(somedayCard.id))!;
     expect(someday.kind, Kind.someday);
 
-    // 沉淀页三分支 UI 副证（分区卡常驻可见，直接切换盒子）
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
-    await settle(tester);
+    // 三分支 UI 副证（侧栏「沉淀」分区独立入口，直接进各盒子）。
+    await go(tester, '回收站');
     expect(find.text('去垃圾'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('boxReference')));
-    await settle(tester);
+    await go(tester, '参考资料');
     expect(find.text('去参考'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('boxSomeday')));
-    await settle(tester);
+    await go(tester, '未来可能会');
     expect(find.text('去将来'), findsOneWidget);
     await closeDb(tester);
   });

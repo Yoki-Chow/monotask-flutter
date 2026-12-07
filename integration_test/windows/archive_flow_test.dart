@@ -29,13 +29,9 @@ void main() {
     expect(find.byKey(const Key('route-actions')), findsOneWidget);
   }
 
-  /// 种子归档入口序列（地图 archive.md：沉淀页 → 归档卡 → 打开归档）。
+  /// 归档入口序列（地图 archive.md：侧栏「沉淀」分区的「归档」）。
   Future<void> openArchive(WidgetTester tester) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(find.byKey(const Key('route-archive')), findsOneWidget);
   }
@@ -233,7 +229,7 @@ void main() {
     // 回收站可见被回滚的后继（系统路径，不经用户确认）。
     await tapAndWait(tester, find.byKey(const Key('page-back')));
     await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await waitFor(tester, inList('trashList', '每周复盘'),
         reason: '后继实例软删进回收站');
     await shot(tester, 'archive-03-end-restored-successor-trashed');

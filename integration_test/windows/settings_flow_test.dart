@@ -57,9 +57,8 @@ void main() {
   }
 
   Future<void> openTrashAndCheck(WidgetTester tester) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    // 2026-12-07 侧栏改版：回收站整页入口是侧栏「沉淀」分区的「回收站」。
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
   }
 
@@ -83,7 +82,7 @@ void main() {
   }
 
   Future<void> openSettings(WidgetTester tester) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     expect(find.byKey(const Key('route-settings')), findsOneWidget);
   }
@@ -604,7 +603,7 @@ void main() {
   testWidgets('UX-SET-1：左上「返回」回到进入设置前的页面（收集进 → 回收集；行动进 → 回行动）', (tester) async {
     await launchApp(tester);
     expect(find.byKey(const Key('route-collect')), findsOneWidget);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     expect(find.byKey(const Key('route-settings')), findsOneWidget);
     await tapAndWait(tester, find.byKey(const Key('settingsBack')));
@@ -614,7 +613,7 @@ void main() {
     await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
     await settle(tester);
     expect(find.byKey(const Key('route-actions')), findsOneWidget);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     expect(find.byKey(const Key('route-settings')), findsOneWidget);
     await tapAndWait(tester, find.byKey(const Key('settingsBack')));
@@ -960,7 +959,7 @@ void main() {
     await shot(tester, 'settings-11-rebound-trigger');
 
     // 回设置恢复默认；恢复后原组合重新被持、Ctrl+Shift+J 释放。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await openCategory(tester, 'shortcuts');
     await tapAndWait(tester, find.byKey(const Key('hotkeyReset')));

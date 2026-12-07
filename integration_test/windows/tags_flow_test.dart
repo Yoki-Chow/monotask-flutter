@@ -27,7 +27,7 @@ void main() {
     String? childOf,
     required String name,
   }) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);

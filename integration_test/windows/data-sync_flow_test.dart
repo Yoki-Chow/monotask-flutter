@@ -134,10 +134,8 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('task-row-old-action-1')), findsOneWidget);
 
-    // 沉淀 → 回收站：迁移前的 trashed 条目。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    // 回收站（侧栏「沉淀」分区的「回收站」）：迁移前的 trashed 条目。
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await waitFor(
       tester,
       find.descendant(
@@ -146,11 +144,8 @@ void main() {
       ),
     );
 
-    // 归档页：迁移前的 archived 条目（「打开归档」只在归档盒详情渲染，
-    // TopBarButton 的 Key 就是 keyName 本身）。
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await waitFor(tester, find.byKey(const Key('openArchivePage')));
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    // 归档页：迁移前的 archived 条目。
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(inRoute('archive', find.text('旧数据-已归档')), findsOneWidget);
     await shot(tester, 'data-sync-02-old-data-readable');

@@ -1,88 +1,104 @@
-﻿import 'package:flutter/widgets.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
-import '../../domain/defaults.dart';
-import '../../domain/review_cycle.dart';
 import '../../domain/transition.dart';
-import '../shared/controls.dart';
 import '../shared/page_header.dart';
 import '../shared/search_field.dart';
 import '../shared/states.dart';
-import '../shell/app_router.dart';
-import '../shell/shell_scope.dart';
 import '../tokens.dart';
 
-/// 沉淀盒分区。
-enum _Box { someday, reference, archive, trash }
-
-/// 沉淀视图（boxes.md view-toggle，持久化 local_meta.boxesView）。
-enum _BoxesView { card, list }
-
-/// 沉淀页（05-沉淀 / boxes.md）：头部分段控件 卡片/列表，四张分区卡
-/// （未来可能会 / 参考资料 / 归档 / 回收站，大数字计数），下方选中盒详情
-/// （条目行 + 回炉 / 升级为行动 / 恢复），底部 回顾 与 统计 入口条。
-/// 回收站还有独立整页（route trash，08-回收站）。同步失败页无同步通道不落。
-class BoxesPage extends StatefulWidget {
+/// 盒子列表页（UI-BOX-1 / UI-BOX-3，2026-12-07 改版）：侧栏「沉淀」分区的
+/// 未来可能会 / 参考资料 两个独立入口（push / back），页头 标题 + 搜索框 +
+/// 返回，主体是条目列表；未来可能会的行内有「回炉」「升级为行动」纯文本
+/// 操作，点行打开详情面板。旧沉淀汇总页（四张分区卡 / 表格视图 / 底部入口条）
+/// 已随 2026-12-07 文档改版取消。
+class SomedayPage extends StatelessWidget {
   final AppDatabase db;
+  final VoidCallback onExit;
   final void Function(String itemId) onOpenDetail;
 
-  const BoxesPage({super.key, required this.db, required this.onOpenDetail});
+  const SomedayPage({
+    super.key,
+    required this.db,
+    required this.onExit,
+    required this.onOpenDetail,
+  });
 
   @override
-  State<BoxesPage> createState() => _BoxesPageState();
+  Widget build(BuildContext context) {
+    return _BoxListPage(
+      db: db,
+      title: '未来可能会',
+      searchKeyName: 'somedaySearch',
+      stream: db.watchSomeday(),
+      listKey: 'somedayList',
+      emptyTitle: '未来可能会是空的',
+      upgrade: true,
+      onExit: onExit,
+      onOpenDetail: onOpenDetail,
+    );
+  }
 }
 
-class _BoxesPageState extends State<BoxesPage> {
-  late final TransitionService _ts = TransitionService(widget.db);
-  _Box _selected = _Box.someday; // 05 p00 默认选中未来可能会
-  _BoxesView _view = _BoxesView.card;
-  String _query = '';
-  bool _showStats = false; // 判据 7：统计入口点击有响应（占位）
+class ReferencePage extends StatelessWidget {
+  final AppDatabase db;
+  final VoidCallback onExit;
+  final void Function(String itemId) onOpenDetail;
 
-  /// 清理周期（settings.md trash-cleanup-cycle）：回收站行「N 天后清除」chip。
-  /// meta 未写时用默认 30 天兜底（audit B1：默认设置下 chip 也要显示）；
-  /// meta 显式写 0（永不）时置 null，chip 不渲染。
-  int? _trashCycleDays = defaultTrashCycleDays;
-
-  /// 回顾周期（UI-BOX-5）：入口条文案跟随设置里的回顾周期，四种与
-  /// review.md UI-REV-2 的周期文案相同；meta 未写时按默认每周兜底。
-  int _reviewCycleDays = defaultReviewCycleDays;
-
-  static const _viewMetaKey = 'boxesView';
+  const ReferencePage({
+    super.key,
+    required this.db,
+    required this.onExit,
+    required this.onOpenDetail,
+  });
 
   @override
-  void initState() {
-    super.initState();
-    // 判据 3：视图切换跨会话保留。
-    widget.db.metaGet(_viewMetaKey).then((v) {
-      if (mounted && v == 'list') {
-        setState(() => _view = _BoxesView.list);
-      }
-    });
-    widget.db.metaGet('trashCycleDays').then((v) {
-      final parsed = int.tryParse(v ?? '');
-      if (!mounted) return;
-      if (parsed == null) return; // 未写 meta：保持默认周期兜底
-      setState(() => _trashCycleDays = parsed > 0 ? parsed : null);
-    });
-    widget.db.metaGet('reviewCycleDays').then((v) {
-      final parsed = int.tryParse(v ?? '');
-      if (!mounted || parsed == null || parsed <= 0) return;
-      setState(() => _reviewCycleDays = parsed);
-    });
+  Widget build(BuildContext context) {
+    return _BoxListPage(
+      db: db,
+      title: '参考资料',
+      searchKeyName: 'referenceSearch',
+      stream: db.watchReference(),
+      listKey: 'referenceList',
+      emptyTitle: '参考资料是空的',
+      onExit: onExit,
+      onOpenDetail: onOpenDetail,
+    );
   }
+}
 
-  Future<void> _setView(_BoxesView view) async {
-    setState(() => _view = view);
-    await widget.db.metaSet(_viewMetaKey, view == _BoxesView.list ? 'list' : 'card');
-  }
+class _BoxListPage extends StatefulWidget {
+  final AppDatabase db;
+  final String title;
+  final String searchKeyName;
+  final Stream<List<TaskItem>> stream;
+  final String listKey;
+  final String emptyTitle;
+  final bool upgrade;
+  final VoidCallback onExit;
+  final void Function(String itemId) onOpenDetail;
 
-  void _select(_Box box) => setState(() {
-    _selected = box;
-    _showStats = false;
+  const _BoxListPage({
+    required this.db,
+    required this.title,
+    required this.searchKeyName,
+    required this.stream,
+    required this.listKey,
+    required this.emptyTitle,
+    this.upgrade = false,
+    required this.onExit,
+    required this.onOpenDetail,
   });
+
+  @override
+  State<_BoxListPage> createState() => _BoxListPageState();
+}
+
+class _BoxListPageState extends State<_BoxListPage> {
+  late final TransitionService _ts = TransitionService(widget.db);
+  String _query = '';
 
   Future<void> _upgradeToAction(TaskItem item) async {
     await _ts.toInbox(item.id);
@@ -91,7 +107,6 @@ class _BoxesPageState extends State<BoxesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         AppTokens.pagePaddingHorizontal,
@@ -103,555 +118,62 @@ class _BoxesPageState extends State<BoxesPage> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           PageHeader(
-            title: '沉淀',
+            title: widget.title,
+            onBack: widget.onExit,
             trailing: [
               SearchBox(
-                keyName: 'boxesSearch',
-                placeholder: '搜索沉淀…',
+                keyName: widget.searchKeyName,
+                placeholder: '搜索${widget.title}…',
                 onChanged: (v) => setState(() => _query = v),
-              ),
-              const SizedBox(width: AppTokens.space3),
-              SegmentedControl<String>(
-                keyPrefix: 'boxesView',
-                segments: const [
-                  ('card', '卡片'),
-                  ('list', '列表'),
-                ],
-                value: _view == _BoxesView.card ? 'card' : 'list',
-                onChanged: (v) => _setView(
-                  v == 'list' ? _BoxesView.list : _BoxesView.card,
-                ),
               ),
             ],
           ),
           const SizedBox(height: AppTokens.space3),
-          _summaryRow(theme),
-          const SizedBox(height: AppTokens.space3),
           Expanded(
-            child: _view == _BoxesView.card
-                ? _detail(theme)
-                : _listTable(theme),
-          ),
-          const SizedBox(height: AppTokens.space3),
-          if (_showStats) ...[
-            _statsPlaceholder(theme),
-            const SizedBox(height: AppTokens.space3),
-          ],
-          _reviewStrip(theme),
-          const SizedBox(height: AppTokens.pagePaddingHorizontal),
-        ],
-      ),
-    );
-  }
-
-  /// 分区卡（05 各页 340..1424,184/248 162.5x56）：标签左、大数字右；
-  /// 选中 = accentSoft 底 + accentBorder 描边（05 p02 回收站选中）。
-  Widget _summaryRow(ShadThemeData theme) {
-    return Row(
-      children: [
-        for (final (i, box) in _Box.values.indexed) ...[
-          if (i > 0) const SizedBox(width: AppTokens.space4),
-          Expanded(child: _summaryCard(theme, box)),
-        ],
-      ],
-    );
-  }
-
-  Widget _summaryCard(ShadThemeData theme, _Box box) {
-    final colors = theme.colorScheme;
-    final selected = _selected == box;
-    final (label, accentColor) = switch (box) {
-      _Box.someday => ('未来可能会', colors.custom['someday']),
-      _Box.reference => ('参考资料', colors.custom['reference']),
-      _Box.archive => ('归档', colors.mutedForeground),
-      _Box.trash => ('回收站', colors.destructive),
-    };
-    return GestureDetector(
-      key: Key(switch (box) {
-        _Box.someday => 'boxSomeday',
-        _Box.reference => 'boxReference',
-        _Box.archive => 'boxArchive',
-        _Box.trash => 'boxTrash',
-      }),
-      behavior: HitTestBehavior.opaque,
-      onTap: () => _select(box),
-      child: Container(
-        height: 56,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: selected ? colors.accent : colors.background,
-          border: Border.all(
-            color: selected
-                ? colors.custom['accentBorder']!
-                : colors.border,
-          ),
-          borderRadius: const BorderRadius.all(
-            Radius.circular(AppTokens.radiusContainer),
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.small.copyWith(
-                  color: box == _Box.trash && !selected
-                      ? colors.custom['dangerText']
-                      : colors.foreground,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            StreamBuilder<List<TaskItem>>(
-              stream: switch (box) {
-                _Box.someday => widget.db.watchSomeday(),
-                _Box.reference => widget.db.watchReference(),
-                _Box.archive => widget.db.watchArchived(),
-                _Box.trash => widget.db.watchTrashed(),
-              },
+            child: StreamBuilder<List<TaskItem>>(
+              stream: widget.stream,
               builder: (context, snap) {
-                return Text(
-                  '${(snap.data ?? const <TaskItem>[]).length}',
-                  key: Key('box-count-${box.name}'),
-                  style: theme.textTheme.h3.copyWith(
-                    fontSize: 18,
-                    color: accentColor,
-                  ),
-                );
-              },
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// 卡片视图：选中盒的条目详情（05 p00「未来可能会 · 详情」）。
-  Widget _detail(ShadThemeData theme) {
-    return Container(
-      key: const Key('boxes-detail'),
-      decoration: _cardDecoration(theme),
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-      child: switch (_selected) {
-        _Box.someday => _boxItemList(
-          theme,
-          stream: widget.db.watchSomeday(),
-          listKey: 'somedayList',
-          header: '未来可能会 · 详情',
-          empty: '未来可能会是空的',
-          upgrade: true,
-        ),
-        _Box.reference => _boxItemList(
-          theme,
-          stream: widget.db.watchReference(),
-          listKey: 'referenceList',
-          header: '参考资料 · 详情',
-          empty: '参考资料是空的',
-        ),
-        _Box.archive => _archiveLink(theme),
-        _Box.trash => _trashInline(theme),
-      },
-    );
-  }
-
-  Widget _boxItemList(
-    ShadThemeData theme, {
-    required Stream<List<TaskItem>> stream,
-    required String listKey,
-    required String header,
-    required String empty,
-    bool upgrade = false,
-  }) {
-    return StreamBuilder<List<TaskItem>>(
-      stream: stream,
-      builder: (context, snap) {
-        final items = snap.data ?? const <TaskItem>[];
-        final filtered = items.where((i) => matchesQuery(i, _query)).toList();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(header, style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Expanded(
-              child: filtered.isEmpty
-                  ? Center(
-                      child: EmptyState(
-                        icon: LucideIcons.inbox,
-                        title: empty,
-                        description: _query.isEmpty ? null : '换个关键词试试',
-                      ),
-                    )
-                  : StreamBuilder<Map<String, List<Tag>>>(
-                      stream: widget.db.watchTagsByItem(),
-                      builder: (context, tagsSnap) {
-                        final tagsByItem =
-                            tagsSnap.data ?? const <String, List<Tag>>{};
-                        return ListView.separated(
-                          key: Key(listKey),
-                          itemCount: filtered.length,
-                          separatorBuilder: (_, _) => const SizedBox(height: 4),
-                          itemBuilder: (context, index) {
-                            final item = filtered[index];
-                            return _BoxItemRow(
-                              item: item,
-                              tags: tagsByItem[item.id] ?? const <Tag>[],
-                              upgrade: upgrade,
-                              onOpen: () => widget.onOpenDetail(item.id),
-                              onRecycle: () => _ts.toInbox(item.id),
-                              onUpgrade: () => _upgradeToAction(item),
-                            );
-                          },
-                        );
-                      },
+                final items = snap.data ?? const <TaskItem>[];
+                final filtered = items
+                    .where((i) => matchesQuery(i, _query))
+                    .toList();
+                if (filtered.isEmpty) {
+                  return Center(
+                    child: EmptyState(
+                      icon: LucideIcons.inbox,
+                      title: widget.emptyTitle,
+                      description: _query.isEmpty ? null : '换个关键词试试',
                     ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// 归档详情：月度时间线迁到独立归档页（route archive，11-归档），
-  /// 此处只留计数摘要与入口（与回收站详情同构）。
-  Widget _archiveLink(ShadThemeData theme) {
-    return StreamBuilder<List<TaskItem>>(
-      stream: widget.db.watchArchived(),
-      builder: (context, snapshot) {
-        final all = snapshot.data ?? const <TaskItem>[];
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Text(
-                  '归档 · 详情',
-                  style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                TopBarButton(
-                  keyName: 'openArchivePage',
-                  label: '打开归档',
-                  style: TopBarButtonStyle.outline,
-                  onTap: () {
-                    final scope = ShellScope.maybeOf(context);
-                    if (scope != null) scope.router.push(AppRoute.archive);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: Center(
-                child: EmptyState(
-                  icon: LucideIcons.archive,
-                  title: all.isEmpty ? '归档是空的' : '${all.length} 条已归档',
-                  description: all.isEmpty
-                      ? '完成即自动归档模式下，完成的行动 / 项目会出现在这里'
-                      : '月度时间线、检索与批量恢复在归档页',
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// 回收站内联详情（05 p02）：标题 + 说明 + 「N 天后清除」chip + 恢复；
-  /// 头部「打开回收站」进独立回收站页（route trash，08-回收站）。
-  Widget _trashInline(ShadThemeData theme) {
-    final colors = theme.colorScheme;
-    return StreamBuilder<List<TaskItem>>(
-      stream: widget.db.watchTrashed(),
-      builder: (context, snap) {
-        final items = snap.data ?? const <TaskItem>[];
-        final filtered = items.where((i) => matchesQuery(i, _query)).toList();
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Text(
-                  '回收站 · 详情',
-                  style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const Spacer(),
-                TopBarButton(
-                  keyName: 'openTrashPage',
-                  label: '打开回收站',
-                  style: TopBarButtonStyle.outline,
-                  onTap: () {
-                    final scope = ShellScope.maybeOf(context);
-                    if (scope != null) scope.router.push(AppRoute.trash);
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: filtered.isEmpty
-                  ? const Center(
-                      child: EmptyState(
-                        icon: LucideIcons.trash,
-                        title: '回收站是空的',
-                        description: '删除路径仅两条：判断选「垃圾箱」/ 编辑详情删除',
-                      ),
-                    )
-                  : ListView.separated(
-                      key: const Key('trashList'),
+                  );
+                }
+                return StreamBuilder<Map<String, List<Tag>>>(
+                  stream: widget.db.watchTagsByItem(),
+                  builder: (context, tagsSnap) {
+                    final tagsByItem =
+                        tagsSnap.data ?? const <String, List<Tag>>{};
+                    return ListView.separated(
+                      key: Key(widget.listKey),
                       itemCount: filtered.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 4),
                       itemBuilder: (context, index) {
                         final item = filtered[index];
-                        return TrashRow(
+                        return _BoxItemRow(
                           item: item,
-                          cycleDays: _trashCycleDays,
-                          compact: true,
+                          tags: tagsByItem[item.id] ?? const <Tag>[],
+                          upgrade: widget.upgrade,
                           onOpen: () => widget.onOpenDetail(item.id),
-                          // UX-BOX-7：恢复回原处（不是回炉到收件箱）。
-                          onRestore: () => _ts.restoreFromTrash(item.id),
+                          onRecycle: () => _ts.toInbox(item.id),
+                          onUpgrade: () => _upgradeToAction(item),
                         );
                       },
-                    ),
+                    );
+                  },
+                );
+              },
             ),
-            if (filtered.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Text(
-                  '物理清除受同步门控：到达清理周期后，仍需所有配对设备已接收该记录变更才会真正删除',
-                  style: theme.textTheme.custom['caption']!.copyWith(
-                    color: colors.custom['textFaint'],
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-
-  /// 列表视图（05-列表视图）：分区 | 条数 | 最近条目 | 入口。
-  Widget _listTable(ShadThemeData theme) {
-    final colors = theme.colorScheme;
-    final caption = theme.textTheme.custom['caption']!;
-    return Container(
-      key: const Key('boxes-table'),
-      decoration: _cardDecoration(theme),
-      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              for (final h in ['分区', '条数', '最近条目'])
-                Expanded(
-                  child: Text(
-                    h,
-                    style: caption.copyWith(color: colors.mutedForeground),
-                  ),
-                ),
-              SizedBox(
-                width: 96,
-                child: Text(
-                  '入口',
-                  textAlign: TextAlign.right,
-                  style: caption.copyWith(color: colors.mutedForeground),
-                ),
-              ),
-            ],
           ),
-          const SizedBox(height: 8),
-          for (final box in _Box.values)
-            _tableRow(theme, box),
+          const SizedBox(height: AppTokens.pagePaddingHorizontal),
         ],
-      ),
-    );
-  }
-
-  Widget _tableRow(ShadThemeData theme, _Box box) {
-    final colors = theme.colorScheme;
-    return StreamBuilder<List<TaskItem>>(
-      stream: switch (box) {
-        _Box.someday => widget.db.watchSomeday(),
-        _Box.reference => widget.db.watchReference(),
-        _Box.archive => widget.db.watchArchived(),
-        _Box.trash => widget.db.watchTrashed(),
-      },
-      builder: (context, snap) {
-        final items = snap.data ?? const <TaskItem>[];
-        final latest = items.isEmpty ? null : items.first;
-        final label = switch (box) {
-          _Box.someday => '未来可能会',
-          _Box.reference => '参考资料',
-          _Box.archive => '归档',
-          _Box.trash => '回收站',
-        };
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: theme.textTheme.small.copyWith(
-                    color: box == _Box.trash
-                        ? colors.custom['dangerText']
-                        : colors.foreground,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  '${items.length} 条',
-                  style: theme.textTheme.custom['caption']!.copyWith(
-                    color: colors.mutedForeground,
-                  ),
-                ),
-              ),
-              Expanded(
-                child: Text(
-                  latest == null ? '—' : latest.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.custom['caption']!.copyWith(
-                    color: colors.custom['textFaint'],
-                  ),
-                ),
-              ),
-              SizedBox(
-                width: 96,
-                child: Align(
-                  alignment: Alignment.centerRight,
-                  child: TopBarButton(
-                    keyName: 'open-box-${box.name}',
-                    label: '查看',
-                    onTap: () {
-                      _select(box);
-                      _setView(_BoxesView.card);
-                    },
-                  ),
-                ),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _statsPlaceholder(ShadThemeData theme) {
-    return Container(
-      key: const Key('boxes-stats'),
-      decoration: _cardDecoration(theme),
-      padding: const EdgeInsets.all(16),
-      child: Text(
-        '统计入口为占位（boxes.md stats-entry），后续版本承载内容。',
-        style: theme.textTheme.custom['caption']!.copyWith(
-          color: theme.colorScheme.mutedForeground,
-        ),
-      ),
-    );
-  }
-
-  /// 底部入口条（05 p00 372,840）：回顾 · 周期 + 开始回顾；统计入口按
-  /// boxes.md 判据 7 保留（页稿未画）。
-  Widget _reviewStrip(ShadThemeData theme) {
-    final colors = theme.colorScheme;
-    return Row(
-      children: [
-        Expanded(
-          child: Container(
-            height: 56,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            decoration: BoxDecoration(
-              color: colors.custom['surfaceLow'],
-              border: Border.all(color: colors.border),
-              borderRadius: const BorderRadius.all(
-                Radius.circular(AppTokens.radiusContainer),
-              ),
-            ),
-            child: Row(
-              children: [
-                Text('回顾 · ${reviewCadenceLabel(_reviewCycleDays)}',
-                    style: theme.textTheme.small),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    '定期翻阅各盒子',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.custom['caption']!.copyWith(
-                      color: colors.custom['textFaint'],
-                    ),
-                  ),
-                ),
-                GestureDetector(
-                  key: const Key('startReview'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () =>
-                      ShellScope.maybeOf(context)?.router.push(AppRoute.review),
-                  child: Text(
-                    '开始回顾',
-                    style: theme.textTheme.small.copyWith(color: colors.primary),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(width: AppTokens.space4),
-        Expanded(
-          child: GestureDetector(
-            key: const Key('boxStats'),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => setState(() => _showStats = !_showStats),
-            child: Container(
-              height: 56,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              decoration: BoxDecoration(
-                color: colors.custom['surfaceLow'],
-                border: Border.all(color: colors.border),
-                borderRadius: const BorderRadius.all(
-                  Radius.circular(AppTokens.radiusContainer),
-                ),
-              ),
-              child: Row(
-                children: [
-                  Text('统计', style: theme.textTheme.small),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      '整理中的数字（占位）',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.custom['caption']!.copyWith(
-                        color: colors.custom['textFaint'],
-                      ),
-                    ),
-                  ),
-                  Icon(
-                    LucideIcons.chartNoAxesColumn,
-                    size: 14,
-                    color: colors.mutedForeground,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  BoxDecoration _cardDecoration(ShadThemeData theme) {
-    final colors = theme.colorScheme;
-    return BoxDecoration(
-      color: colors.background,
-      border: Border.all(color: colors.border),
-      borderRadius: const BorderRadius.all(
-        Radius.circular(AppTokens.radiusOverlay),
       ),
     );
   }
@@ -740,7 +262,7 @@ class _BoxItemRow extends StatelessWidget {
   }
 }
 
-/// 回收站行（05 p02 / 08 p00）：标题 + 说明 + 「N 天后清除」chip（≤7 天红）
+/// 回收站行（08 p00）：标题 + 说明 + 「N 天后清除」chip（≤7 天红）
 /// + 恢复；[cycleDays] 为空时读不到周期，chip 显示「已进回收站」。
 class TrashRow extends StatelessWidget {
   final TaskItem item;

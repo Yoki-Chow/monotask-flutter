@@ -30,16 +30,23 @@ Future<void> pumpAppUi(
   await settle(tester);
 }
 
-/// 点侧栏入口：行动 0 / 项目 1 / 收集 2 / 沉淀 3 / 设置 4。
+/// 点侧栏入口：行动 nav-item-0 / 项目 nav-item-1 / 收集 nav-item-2 /
+/// 设置 nav-item-3，以及「沉淀」分区五项 nav-someday / nav-reference /
+/// nav-archive / nav-trash / nav-review（2026-12-07 侧栏改版，UI-SHELL-2）。
 Future<void> go(WidgetTester tester, String label) async {
-  final idx = switch (label) {
-    '行动' => 0,
-    '项目' => 1,
-    '收集' => 2,
-    '沉淀' => 3,
-    _ => 4,
+  final key = switch (label) {
+    '行动' => 'nav-item-0',
+    '项目' => 'nav-item-1',
+    '收集' => 'nav-item-2',
+    '设置' => 'nav-item-3',
+    '未来可能会' => 'nav-someday',
+    '参考资料' => 'nav-reference',
+    '归档' => 'nav-archive',
+    '回收站' => 'nav-trash',
+    '回顾' => 'nav-review',
+    _ => 'nav-item-3',
   };
-  await tester.tap(find.byKey(Key('nav-item-$idx')));
+  await tester.tap(find.byKey(Key(key)));
   await settle(tester);
 }
 

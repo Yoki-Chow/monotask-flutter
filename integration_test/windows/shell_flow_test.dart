@@ -1,0 +1,443 @@
+// Windows 桌面端壳层取证（shell_flow_test 首次落地，Q1 侧栏「沉淀」分区改版）。
+// 覆盖判据：UI-SHELL-2（侧栏结构与底部两行）、UI-SHELL-3（一级项高 38 节距 42）、
+// UI-SHELL-4（折叠态：分区隐藏、五项图标块、Tooltip）、UI-SHELL-5（高亮随路由）、
+// UI-SHELL-10（12 路由；一级项清栈，沉淀五项与设置 push/back）、UI-SHELL-13（侧栏文案）、
+// AC-BOX-1（沉淀分区前四项计数与页面条数一致）。
+// 分区折叠与 5 行上限（UI-SHELL-18，Q4）、同步按钮语义（UI-SHELL-9，Q7）、
+// 详情面板（UI-SHELL-6，Q5）不在本文件，分别随对应工作包落地。
+// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
+import 'package:flutter/material.dart' show Tooltip;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:monotask/ui/tokens.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
+
+import 'harness.dart';
+
+void main() {
+  windowsBinding();
+
+  /// 计数控件没有文档化句柄：按地图配方用「项 Key 内的纯数字 Text」定位。
+  String navCount(WidgetTester tester, String name) {
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byKey(Key('nav-$name')),
+            matching: find.byWidgetPredicate(
+              (w) => w is Text && RegExp(r'^\d+$').hasMatch(w.data ?? ''),
+            ),
+          ),
+        )
+        .toList();
+    expect(texts, hasLength(1), reason: 'nav-$name 应恰有一个计数控件');
+    return texts.single.data!;
+  }
+
+  /// 侧栏项选中态：_HoverTile 的 Container 选中底 accent（accentSoft token）。
+  /// 色板从 nav-rail 取：push 页面下 route-collect 不在树上。
+  bool navSelected(WidgetTester tester, Key key) {
+    final accent = ShadTheme.of(
+      tester.element(find.byKey(const Key('nav-rail'))),
+    ).colorScheme.accent;
+    final containers = tester.widgetList<Container>(
+      find.descendant(of: find.byKey(key), matching: find.byType(Container)),
+    );
+    return containers.any(
+      (c) =>
+          c.decoration is BoxDecoration &&
+          (c.decoration! as BoxDecoration).color == accent,
+    );
+  }
+
+  testWidgets('UI-SHELL-2 + UI-SHELL-3 + UI-SHELL-13 + AC-BOX-1：侧栏展开态：三个一级项、三个分区、沉淀五项带计数、底部两行', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await settle(tester); // 计数是流驱动：多等一拍拿首帧数据
+
+    final rail = tester.getRect(find.byKey(const Key('nav-rail')));
+    expect(rail.width, AppTokens.sidebarWidth, reason: '侧栏展开 244');
+    expect(rail.top, AppTokens.titleBarHeight, reason: '侧栏顶 = 标题栏高 40');
+
+    // 一级项只剩 行动 / 项目 / 收集，高 38 节距 42；设置句柄是 nav-item-3。
+    for (var i = 0; i < 3; i++) {
+      expect(find.byKey(Key('nav-item-$i')), findsOneWidget);
+    }
+    expect(
+      find.byKey(const Key('nav-item-4')),
+      findsNothing,
+      reason: '设置的句柄从 nav-item-4 改成 nav-item-3，nav-item-4 已取消',
+    );
+    expect(
+      tester.getSize(find.byKey(const Key('nav-item-0'))).height,
+      AppTokens.sidebarItemHeight,
+      reason: 'UI-SHELL-3 一级项高 38',
+    );
+    expect(
+      tester.getTopLeft(find.byKey(const Key('nav-item-1'))).dy -
+          tester.getTopLeft(find.byKey(const Key('nav-item-0'))).dy,
+      AppTokens.sidebarItemPitch,
+      reason: 'UI-SHELL-3 一级项节距 42',
+    );
+
+    // 三个分区自上而下：清单视图 → 沉淀 → 标签；「沉淀」只是分区标题。
+    final captionSaved = tester.getRect(find.text('清单视图'));
+    final captionBoxes = tester.getRect(find.text('沉淀'));
+    final captionTags = tester.getRect(find.text('标签 · 两级分组'));
+    expect(captionSaved.top, lessThan(captionBoxes.top), reason: '清单视图分区在沉淀分区之上');
+    expect(captionBoxes.top, lessThan(captionTags.top), reason: '沉淀分区在标签分区之上');
+    expect(find.text('沉淀'), findsOneWidget, reason: '一级项里没有「沉淀」，只剩分区标题');
+    for (final label in ['未来可能会', '参考资料', '归档', '回收站', '回顾']) {
+      expect(find.text(label), findsOneWidget, reason: 'UI-SHELL-13 文案「$label」');
+    }
+    for (final key in [
+      'nav-someday',
+      'nav-reference',
+      'nav-archive',
+      'nav-trash',
+      'nav-review',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget, reason: '沉淀分区句柄 $key');
+    }
+    expect(
+      tester.getTopLeft(find.byKey(const Key('nav-someday'))).dy,
+      greaterThan(captionBoxes.bottom),
+      reason: '沉淀五项在分区标题之下',
+    );
+    expect(
+      tester.getBottomRight(find.byKey(const Key('nav-review'))).dy,
+      lessThan(captionTags.top),
+      reason: '沉淀五项在标签分区之上',
+    );
+
+    // AC-BOX-1：前四项带计数，与种子各盒子条数一致；回顾不带计数。
+    expect(navCount(tester, 'someday'), '2', reason: '种子未来可能会 2 条');
+    expect(navCount(tester, 'reference'), '1', reason: '种子参考资料 1 条');
+    expect(navCount(tester, 'archive'), '2', reason: '种子归档 2 条');
+    expect(navCount(tester, 'trash'), '1', reason: '种子回收站 1 条');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-review')),
+        matching: find.byWidgetPredicate(
+          (w) => w is Text && RegExp(r'^\d+$').hasMatch(w.data ?? ''),
+        ),
+      ),
+      findsNothing,
+      reason: '回顾项不带计数',
+    );
+
+    // 底部两行：设置一行；同步状态按钮（左）与折叠开关（右）同一行。
+    final settings = tester.getRect(find.byKey(const Key('nav-item-3')));
+    final sync = tester.getRect(find.byKey(const Key('sync-status')));
+    final toggle = tester.getRect(find.byKey(const Key('sidebar-collapse')));
+    expect(
+      settings.bottom,
+      lessThanOrEqualTo(sync.top),
+      reason: '设置行在同步状态按钮行之上',
+    );
+    expect(
+      (sync.center.dy - toggle.center.dy).abs(),
+      lessThan(2),
+      reason: '同步状态按钮与折叠开关同一行',
+    );
+    expect(sync.left, lessThan(toggle.left), reason: '同步状态按钮在左');
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('sync-status')),
+        matching: find.text('仅本地'),
+      ),
+      findsOneWidget,
+      reason: 'UI-SHELL-9 绿点 +「仅本地」',
+    );
+    await shot(tester, 'shell-01-sidebar-expanded');
+  });
+
+  testWidgets('UI-SHELL-10：侧栏各项可达：一级项替换栈底，沉淀五项与设置是带返回的页面', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 一级项：enter 清栈，每步只有栈顶路由在树上。
+    for (final (i, route) in ['actions', 'projects', 'collect'].indexed) {
+      await tapAndWait(tester, find.byKey(Key('nav-item-$i')));
+      await settle(tester);
+      expect(
+        find.byKey(Key('route-$route')),
+        findsOneWidget,
+        reason: 'nav-item-$i → route-$route',
+      );
+    }
+    expect(
+      find.byKey(const Key('route-projects')),
+      findsNothing,
+      reason: '一级项入口替换栈底：进收集后项目页不在树上',
+    );
+
+    // 沉淀分区五项：push，页头 page-back 回到进入前的页面（收集）。
+    const entries = [
+      ('nav-someday', 'someday'),
+      ('nav-reference', 'reference'),
+      ('nav-archive', 'archive'),
+      ('nav-trash', 'trash'),
+      ('nav-review', 'review'),
+    ];
+    for (final (key, route) in entries) {
+      await tapAndWait(tester, find.byKey(Key(key)));
+      await settle(tester);
+      expect(
+        find.byKey(Key('route-$route')),
+        findsOneWidget,
+        reason: '$key → route-$route',
+      );
+      expect(
+        find.byKey(const Key('page-back')),
+        findsOneWidget,
+        reason: '$route 页头有返回',
+      );
+      expect(
+        find.byKey(const Key('route-collect')),
+        findsNothing,
+        reason: '内容区只渲染栈顶：进入 $route 后收集页不在树上',
+      );
+      await tapAndWait(tester, find.byKey(const Key('page-back')));
+      await settle(tester);
+      expect(
+        find.byKey(const Key('route-collect')),
+        findsOneWidget,
+        reason: '$key 返回回到进入前的页面（收集）',
+      );
+      expect(find.byKey(Key('route-$route')), findsNothing);
+    }
+
+    // 设置：push，返回键是 settingsBack（UI-SET-13「← 返回」）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    expect(
+      find.byKey(const Key('route-collect')),
+      findsNothing,
+      reason: '内容区只渲染栈顶：进入设置后收集页不在树上',
+    );
+    await tapAndWait(tester, find.byKey(const Key('settingsBack')));
+    await settle(tester);
+    expect(
+      find.byKey(const Key('route-collect')),
+      findsOneWidget,
+      reason: 'nav-item-3 返回回到进入前的页面（收集）',
+    );
+    await shot(tester, 'shell-02-nav-reachable');
+  });
+
+  testWidgets('UI-SHELL-4：点底部开关折叠：分区隐藏，沉淀五项成 44x44 图标块（前四项带药丸、各有 Tooltip）', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await tapAndWait(tester, find.byKey(const Key('sidebar-collapse')));
+    await tester.pump(const Duration(milliseconds: 250));
+    await settle(tester); // 药丸是流驱动：多等一拍拿首帧数据
+
+    final rail = tester.getRect(find.byKey(const Key('nav-rail')));
+    expect(rail.width, AppTokens.sidebarCollapsedWidth, reason: '折叠 64');
+
+    final first = tester.getRect(find.byKey(const Key('nav-item-0')));
+    expect(first.width, 44, reason: '折叠态块 44 宽');
+    expect(first.height, 44, reason: '折叠态块 44 高');
+    expect(first.left - rail.left, 10, reason: '折叠态内缩 10');
+    expect(
+      tester.getTopLeft(find.byKey(const Key('nav-item-1'))).dy - first.top,
+      54,
+      reason: '折叠节距 54 = 块 44 + 间 10',
+    );
+    final pill = tester.getRect(
+      find.descendant(
+        of: find.byKey(const Key('nav-item-2')),
+        matching: find.byKey(const Key('nav-count-pill')),
+      ),
+    );
+    expect(pill.width, 22, reason: '计数药丸 22 宽');
+    expect(pill.height, 16, reason: '计数药丸 16 高');
+
+    // 沉淀五项：排在三个一级项之后、设置之前；前四项带药丸，各有 Tooltip。
+    const boxesEntries = [
+      ('nav-someday', '未来可能会'),
+      ('nav-reference', '参考资料'),
+      ('nav-archive', '归档'),
+      ('nav-trash', '回收站'),
+      ('nav-review', '回顾'),
+    ];
+    var prevBottom = tester.getBottomRight(find.byKey(const Key('nav-item-2'))).dy;
+    for (final (key, label) in boxesEntries) {
+      final block = tester.getRect(find.byKey(Key(key)));
+      expect(block.width, 44, reason: '$label 折叠态 44 宽图标块');
+      expect(block.height, 44, reason: '$label 折叠态 44 高图标块');
+      expect(
+        block.top,
+        greaterThanOrEqualTo(prevBottom),
+        reason: '$label 排在前一项之后',
+      );
+      prevBottom = block.bottom;
+      expect(
+        tester
+            .widget<Tooltip>(
+              find.descendant(
+                of: find.byKey(Key(key)),
+                matching: find.byType(Tooltip),
+              ),
+            )
+            .message,
+        label,
+        reason: '$label 折叠态图标块有 Tooltip',
+      );
+    }
+    expect(
+      tester.getTopLeft(find.byKey(const Key('nav-item-3'))).dy,
+      greaterThanOrEqualTo(prevBottom),
+      reason: '设置在沉淀五项之后',
+    );
+    for (final (key, _) in boxesEntries) {
+      final hasPill = key != 'nav-review';
+      expect(
+        find.descendant(
+          of: find.byKey(Key(key)),
+          matching: find.byKey(const Key('nav-count-pill')),
+        ),
+        hasPill ? findsOneWidget : findsNothing,
+        reason: '$key ${hasPill ? '带' : '不带'}计数药丸',
+      );
+    }
+
+    // 折叠态隐藏清单视图与标签分区（沉淀分区标题也不渲染，只剩五项）。
+    for (final text in ['清单视图', '沉淀', '标签 · 两级分组']) {
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('nav-rail')),
+          matching: find.text(text),
+        ),
+        findsNothing,
+        reason: '折叠态隐藏「$text」',
+      );
+    }
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.byKey(const Key('saved-view-waiting')),
+      ),
+      findsNothing,
+      reason: '折叠态隐藏清单视图分区项',
+    );
+
+    // 同步状态只剩绿点，居中 x=32；导航标签文本不渲染。
+    final dot = tester.getRect(find.byKey(const Key('sync-dot')));
+    expect(
+      (dot.center.dx - rail.left - 32).abs(),
+      lessThan(0.5),
+      reason: '折叠态绿点居中 x=32',
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav-rail')),
+        matching: find.text('行动'),
+      ),
+      findsNothing,
+      reason: '折叠态不渲染导航标签文本',
+    );
+    await shot(tester, 'shell-03-sidebar-collapsed');
+
+    // 再点一次恢复展开。
+    await tapAndWait(tester, find.byKey(const Key('sidebar-collapse')));
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(
+      tester.getRect(find.byKey(const Key('nav-rail'))).width,
+      AppTokens.sidebarWidth,
+      reason: '再点一次恢复 244',
+    );
+  });
+
+  testWidgets('UI-SHELL-5：高亮随路由：judge 归收集，沉淀五项各高亮自己，设置高亮设置项，搜索页不高亮', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    expect(
+      navSelected(tester, const Key('nav-item-2')),
+      isTrue,
+      reason: '默认收集页 → 收集项选中',
+    );
+
+    // judge 归收集（UI-SHELL-5）。
+    await tapAndWait(tester, find.byKey(const Key('openJudge')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-judge')), findsOneWidget);
+    expect(
+      navSelected(tester, const Key('nav-item-2')),
+      isTrue,
+      reason: '判断页仍高亮收集项',
+    );
+    await tapAndWait(tester, find.byKey(const Key('judgeExit')));
+    await settle(tester);
+
+    // 沉淀分区五项各高亮自己的项，一级项都不选中。
+    const boxesEntries = [
+      ('nav-someday', 'someday'),
+      ('nav-reference', 'reference'),
+      ('nav-archive', 'archive'),
+      ('nav-trash', 'trash'),
+      ('nav-review', 'review'),
+    ];
+    for (final (key, route) in boxesEntries) {
+      await tapAndWait(tester, find.byKey(Key(key)));
+      await settle(tester);
+      expect(find.byKey(Key('route-$route')), findsOneWidget);
+      expect(
+        navSelected(tester, Key(key)),
+        isTrue,
+        reason: 'route-$route 高亮 $key',
+      );
+      for (var i = 0; i < 4; i++) {
+        expect(
+          navSelected(tester, Key('nav-item-$i')),
+          isFalse,
+          reason: 'route-$route 下 nav-item-$i 不选中',
+        );
+      }
+      await tapAndWait(tester, find.byKey(const Key('page-back')));
+      await settle(tester);
+    }
+
+    // 设置高亮设置项。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-settings')), findsOneWidget);
+    expect(
+      navSelected(tester, const Key('nav-item-3')),
+      isTrue,
+      reason: '设置页高亮 nav-item-3',
+    );
+    await tapAndWait(tester, find.byKey(const Key('settingsBack')));
+    await settle(tester);
+
+    // 搜索页不高亮任何项（Ctrl+F push，Esc 退回）。
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(find.byKey(const Key('route-search')), findsOneWidget);
+    for (var i = 0; i < 4; i++) {
+      expect(
+        navSelected(tester, Key('nav-item-$i')),
+        isFalse,
+        reason: '搜索页 nav-item-$i 不选中',
+      );
+    }
+    for (final (key, _) in boxesEntries) {
+      expect(
+        navSelected(tester, Key(key)),
+        isFalse,
+        reason: '搜索页 $key 不选中',
+      );
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await shot(tester, 'shell-04-highlight-follows-route');
+  });
+}

@@ -26,15 +26,28 @@ void main() {
   }
 
   Future<void> openReview(WidgetTester tester) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('startReview')));
+    // 2026-12-07 侧栏改版：回顾入口是侧栏「沉淀」分区的「回顾」（nav-review）。
+    await tapAndWait(tester, find.byKey(const Key('nav-review')));
     await settle(tester);
     expect(find.byKey(const Key('route-review')), findsOneWidget);
   }
 
+  /// 直写 someday 之后的稳健前置：二开库直写不触发 drift 的表更新通知，
+  /// 侧栏「沉淀」分区计数又常驻订阅 watchSomeday（挂载时的取数会一直留在
+  /// 活跃缓存里，后挂的页面只会拿到旧快照）。这里经收集面板做一次 App 侧
+  /// 写入，task_items 表更新让 drift 重取所有活跃流，直写条目才进得了回顾。
+  Future<void> captureItemToRefreshStreams(WidgetTester tester, String title) async {
+    if (find.byKey(const Key('capturePanelCollapsed')).evaluate().isNotEmpty) {
+      await tapAndWait(tester, find.byKey(const Key('expandCapture')));
+    }
+    await tester.enterText(find.byKey(const Key('titleField')), title);
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('submitCapture')));
+    await waitFor(tester, inList('inboxList', title), reason: 'App 侧写入刷新 drift 流');
+  }
+
   Future<void> openSettingsCategory(WidgetTester tester, String id) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(Key('settings-category-$id')));
     await settle(tester);
@@ -137,10 +150,13 @@ void main() {
     expect(upgraded!.kind.name, 'action');
     expect(upgraded.status.name, 'active');
 
-    // 界面佐证：离开 someday 盒、出现在行动列表「以后」组。
+    // 界面佐证：page-back 回到进入回顾前的页面（本配方从收集页进，UX-REV-5），
+    // 再进「未来可能会」确认升级后的条目已离开盒子、出现在行动列表「以后」组。
     await tapAndWait(tester, find.byKey(const Key('page-back')));
     await settle(tester);
-    expect(find.byKey(const Key('route-boxes')), findsOneWidget);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('nav-someday')));
+    await settle(tester);
     expect(
       find.descendant(
         of: find.byKey(const Key('somedayList')),
@@ -165,6 +181,7 @@ void main() {
     final seedDb = await openDb();
     await seedDb.createItem(kind: Kind.someday, title: '整理车库工具墙');
     await seedDb.close();
+    await captureItemToRefreshStreams(tester, '回顾流刷新探针甲');
 
     await openReview(tester);
     final db = await openDb();
@@ -173,12 +190,16 @@ void main() {
     await db.close();
 
     await tapAndWait(tester, find.byKey(Key('review-upgrade-project-$pid')));
+    // 升级写库分两步（toInbox → classify）：等行离开 someday 节再读库，
+    // 否则会读到 toInbox 已落、classify 未落的中间态。
+    await waitUntilGone(tester, find.byKey(Key('review-upgrade-project-$pid')));
     final db2 = await openDb();
     final asProject = await db2.taskItemById(pid);
     await db2.close();
     expect(asProject!.kind.name, 'project');
 
     await tapAndWait(tester, find.byKey(Key('review-recycle-$rid')));
+    await waitUntilGone(tester, find.byKey(Key('review-recycle-$rid')));
     final db3 = await openDb();
     final recycled = await db3.taskItemById(rid);
     await db3.close();
@@ -243,6 +264,7 @@ void main() {
     final seedDb = await openDb();
     await seedDb.createItem(kind: Kind.someday, title: '学用快捷指令整理照片');
     await seedDb.close();
+    await captureItemToRefreshStreams(tester, '回顾流刷新探针乙');
     await openReview(tester);
     await waitFor(
       tester,
@@ -288,7 +310,8 @@ void main() {
 
     await tapAndWait(tester, find.byKey(const Key('closeReview')));
     await settle(tester);
-    expect(find.byKey(const Key('route-boxes')), findsOneWidget);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget,
+        reason: 'UX-REV-5 关闭回到进入回顾前的页面');
 
     // 再进回顾：同一天回顾后按文档字面显示「上次 0 天前」（UI-REV-2）。
     await openReview(tester);
@@ -373,45 +396,8 @@ void main() {
     await db3.close();
   });
 
-  testWidgets('UI-BOX-5 + UX-REV-6：沉淀页入口条周期文案跟随设置，不写死', (tester) async {
-    await launchApp(tester);
-    await openSettingsCategory(tester, 'reviewArchive');
-    final scrollable = find.descendant(
-      of: find.byKey(const Key('settingsScroll')),
-      matching: find.byType(Scrollable),
-    ).first;
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('select-reviewCycleDays')),
-      250,
-      scrollable: scrollable,
-    );
-    await pickOption(tester, 'reviewCycleDays', '1');
-
-    // 沉淀页入口条跟随：nav enter 重建页面，重新读 meta。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    expect(
-      find.byKey(const Key('route-boxes')),
-      findsOneWidget,
-    );
-    expect(
-      find.text('回顾 · 每天 09:00'),
-      findsOneWidget,
-      reason: 'UI-BOX-5 入口条写「回顾 · <周期> 09:00」，跟随设置',
-    );
-    await shot(tester, 'review-05-strip-daily');
-
-    await openSettingsCategory(tester, 'reviewArchive');
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('select-reviewCycleDays')),
-      250,
-      scrollable: scrollable,
-    );
-    await pickOption(tester, 'reviewCycleDays', '7');
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    expect(find.text('回顾 · 每周五 09:00'), findsOneWidget);
-  });
+  // 旧「UI-BOX-5：沉淀页入口条周期文案跟随设置」测试已随 2026-12-07 文档改版
+  // 删除（UI-BOX-5 底部入口条与沉淀汇总页一并取消，编号从 docs 移除）。
 
   testWidgets('AC-REV-1 + AC-REV-3 + AC-SET-3 + AC-SET-9 + UI-REV-10 + UX-REV-8：到期提醒：启动送达、内容、同天不重复、关闭不发、从未回顾不发', (
     tester,

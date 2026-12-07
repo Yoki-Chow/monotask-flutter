@@ -46,30 +46,16 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> go(WidgetTester tester, String label) async {
-    final idx = switch (label) {
-      '行动' => 0,
-      '项目' => 1,
-      '收集' => 2,
-      '沉淀' => 3,
-      _ => 4,
-    };
-    await tester.tap(find.byKey(Key('nav-item-$idx')));
-    await settle(tester);
-  }
-
   Future<void> openReview(WidgetTester tester) async {
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('startReview')));
+    await tester.tap(find.byKey(const Key('nav-review')));
     await settle(tester);
+    expect(find.byKey(const Key('route-review')), findsOneWidget);
   }
 
   Future<void> openArchive(WidgetTester tester) async {
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxArchive')));
+    await tester.tap(find.byKey(const Key('nav-archive')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('openArchivePage')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-archive')), findsOneWidget);
   }
 
   int at(int dayOffset, int h, int m) {

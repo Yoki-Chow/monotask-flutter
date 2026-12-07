@@ -3,15 +3,17 @@ import 'package:flutter/foundation.dart';
 /// 壳层路由。每个路由对应设计稿里一个可达页面（design/pages/ 基础页），
 /// 页面根节点挂 `Key(routeKey(route))`，路由可达测试据此断言。
 ///
-/// 归属分区（侧栏高亮）：judge / judgeGuide 归 collect；trash / review / archive
-/// 归 boxes（features/README：判断并入收集，回顾与回收站归沉淀）；search 不属于任何分区。
+/// 归属分区（侧栏高亮，UI-SHELL-5）：judge / judgeGuide 归 collect；
+/// someday / reference / trash / review / archive 各高亮「沉淀」分区里自己的项；
+/// search 不属于任何分区。共 12 路由（UI-SHELL-10）。
 enum AppRoute {
   actions,
   projects,
   collect,
   judge,
   judgeGuide,
-  boxes,
+  someday,
+  reference,
   trash,
   review,
   archive,
@@ -21,7 +23,6 @@ enum AppRoute {
   /// 侧栏高亮的分区；search 返回 null（不改变高亮）。
   AppRoute? get section => switch (this) {
     AppRoute.judge || AppRoute.judgeGuide => AppRoute.collect,
-    AppRoute.trash || AppRoute.review || AppRoute.archive => AppRoute.boxes,
     AppRoute.search => null,
     _ => this,
   };
@@ -63,7 +64,7 @@ class AppRouter extends ChangeNotifier {
   RouteArg? get arg => _args[current];
   bool get canBack => _stack.length > 1;
 
-  /// 侧栏入口：行动 / 项目 / 收集 / 沉淀 / 设置，以及从侧栏直达的清单视图 / 标签筛选。
+  /// 侧栏入口：一级项 行动 / 项目 / 收集，以及从侧栏直达的清单视图 / 标签筛选。
   void enter(AppRoute route, {RouteArg? arg}) {
     _stack
       ..clear()
@@ -74,7 +75,9 @@ class AppRouter extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// 流程页：判断 / 判断引导 / 回收站 / 回顾 / 归档 / 搜索。同路由重复 push 只换参数。
+  /// 流程页（UI-SHELL-10）：判断 / 判断引导 / 沉淀分区五项（someday /
+  /// reference / trash / review / archive）/ 归档 / 搜索 / 设置。
+  /// 同路由重复 push 只换参数。
   void push(AppRoute route, {RouteArg? arg}) {
     if (route != current) _stack.add(route);
     _args[route] = arg;

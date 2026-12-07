@@ -106,8 +106,7 @@ void main() {
     await settle(tester);
     expect(find.text('去等待'), findsOneWidget);
 
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
+    await go(tester, '回收站');
     await settle(tester);
     expect(find.text('去行动'), findsOneWidget, reason: '判断选垃圾箱 = 删除路径一');
 
@@ -147,13 +146,7 @@ void main() {
     await settle(tester);
     expect(find.text('买猫粮'), findsNothing, reason: '窗口结束提交后出行动列表');
 
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    // 月度时间线迁到归档独立页（11-归档）：内联详情只留入口。
-    expect(find.text('1 条已归档'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('openArchivePage')));
-    await settle(tester);
+    await go(tester, '归档');
     expect(find.text('买猫粮'), findsOneWidget, reason: '默认自动归档');
 
     await tester.tap(find.byKey(Key('archive-restore-${item.id}')));
@@ -175,9 +168,7 @@ void main() {
     );
 
     await pumpApp(tester);
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxSomeday')));
-    await settle(tester);
+    await go(tester, '未来可能会');
     expect(inList('somedayList'), findsOneWidget);
     await tester.tap(find.text('学吉他'));
     await settle(tester);
@@ -197,7 +188,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(inList('somedayList'), findsNothing, reason: '详情删除进垃圾箱');
 
-    await tester.tap(find.byKey(const Key('boxTrash')));
+    await tester.tap(find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList'), findsOneWidget);
 
@@ -205,7 +196,7 @@ void main() {
     await settle(tester);
     expect(inList('trashList'), findsNothing, reason: '恢复后离开回收站');
     // UX-BOX-7：恢复回原处——someday 回「未来可能会」，不是回炉到收件箱。
-    await tester.tap(find.byKey(const Key('boxSomeday')));
+    await tester.tap(find.byKey(const Key('nav-someday')));
     await settle(tester);
     expect(inList('somedayList'), findsOneWidget);
     final restored = await db.taskItemById(item.id);
@@ -772,11 +763,7 @@ void main() {
     expect(find.text('买牛奶'), findsOneWidget);
     expect(find.text('遛狗'), findsNothing, reason: '收集页局部搜索过滤收件箱');
 
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tester.tap(find.byKey(const Key('openArchivePage')));
-    await settle(tester);
+    await go(tester, '归档');
     expect(find.text('归档牛奶盒'), findsOneWidget);
     expect(find.text('归档猫砂'), findsOneWidget);
     // search.md 判据 5：归档页换 SearchBox（PR9），匹配规则同全局。

@@ -77,9 +77,17 @@ void main() {
     await db.close();
   }
 
-  /// 回收站计数（box-count-trash）当前文本。
-  String trashCount(WidgetTester tester) => tester
-      .widget<Text>(find.byKey(const Key('box-count-trash')))
+  /// 侧栏「沉淀」分区回收站项的计数（计数控件没有专用 Key：取项内唯一的纯数字 Text）。
+  String navCount(WidgetTester tester, String name) => tester
+      .widgetList<Text>(
+        find.descendant(
+          of: find.byKey(Key('nav-$name')),
+          matching: find.byWidgetPredicate(
+            (w) => w is Text && RegExp(r'^\d+$').hasMatch(w.data ?? ''),
+          ),
+        ),
+      )
+      .single
       .data!;
 
   /// 写库后的紧邻一拍里，流重建偶发吞掉第一次侧栏点击（P8 实测：restore 后
@@ -95,34 +103,33 @@ void main() {
     }
   }
 
-  testWidgets('AC-BOX-4：回收站列表入口只在沉淀页，其余主导航页没有 boxTrash / openTrashPage', (
+  testWidgets('AC-BOX-4 + UX-BOX-6：回收站列表入口只在侧栏「沉淀」分区，其余页面没有第二入口', (
     tester,
   ) async {
     await launchApp(tester);
-    for (var i = 0; i < 5; i++) {
-      if (i == 3) continue; // 沉淀页本身
-      await tapAndWait(tester, find.byKey(Key('nav-item-$i')));
+    // 遍历一级项与设置：页面正文没有回收站列表入口，nav-trash 始终可见。
+    for (final key in ['nav-item-0', 'nav-item-1', 'nav-item-2', 'nav-item-3']) {
+      await tapAndWait(tester, find.byKey(Key(key)));
       await settle(tester);
       expect(
         find.byKey(const Key('boxTrash')),
         findsNothing,
-        reason: 'nav-item-$i 上没有回收站入口',
+        reason: '$key 上没有旧分区卡入口',
       );
       expect(
         find.byKey(const Key('openTrashPage')),
         findsNothing,
-        reason: 'nav-item-$i 上没有回收站整页入口',
+        reason: '$key 上没有旧「打开回收站」入口',
+      );
+      expect(
+        find.byKey(const Key('nav-trash')),
+        findsOneWidget,
+        reason: '侧栏「回收站」项在每一页上都可见',
       );
     }
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
-    expect(
-      find.byKey(const Key('boxTrash')),
-      findsOneWidget,
-      reason: '回收站入口只在沉淀页',
-    );
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-trash')), findsOneWidget);
     expect(find.byKey(const Key('trashList')), findsOneWidget);
     expect(inList('trashList', '过期的餐厅优惠海报'), findsOneWidget);
     await shot(tester, 'boxes-01-trash-entry');
@@ -133,10 +140,9 @@ void main() {
   ) async {
     await launchApp(tester);
     final id = await idOf('学吉他');
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await tapAndWait(tester, find.byKey(const Key('nav-someday')));
     await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxSomeday')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-someday')), findsOneWidget);
     expect(inList('somedayList', '学吉他'), findsOneWidget);
     await tapAndWait(tester, inList('somedayList', '学吉他'));
     await settle(tester);
@@ -178,20 +184,19 @@ void main() {
     expect(afterConfirm.statusBeforeTrash, 'active');
 
     // 回收站列表出现该条，计数 +1（种子回收站已有 1 条）。
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList', '学吉他'), findsOneWidget);
-    expect(trashCount(tester), '2');
+    expect(navCount(tester, 'trash'), '2');
     await shot(tester, 'boxes-02-someday-trashed');
   });
 
   testWidgets('UX-BOX-12：参考资料详情「移到回收站」确认后进回收站', (tester) async {
     await launchApp(tester);
     final id = await idOf('证件扫描件存档');
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
+    await tapAndWait(tester, find.byKey(const Key('nav-reference')));
     await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxReference')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-reference')), findsOneWidget);
     expect(inList('referenceList', '证件扫描件存档'), findsOneWidget);
     await tapAndWait(tester, inList('referenceList', '证件扫描件存档'));
     await settle(tester);
@@ -208,7 +213,7 @@ void main() {
     final row = await db.taskItemById(id);
     await db.close();
     expect(row!.status.name, 'trashed');
-    expect(trashCount(tester), '3');
+    expect(navCount(tester, 'trash'), '3');
   });
 
   testWidgets('UI-SHELL-6 + UI-SHELL-16：归档条目行打开详情面板，详情有「移到回收站」，确认进回收站', (
@@ -216,12 +221,7 @@ void main() {
   ) async {
     await launchApp(tester);
     final id = await idOf('续订域名');
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    expect(find.text('2 条已归档'), findsOneWidget);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(find.byKey(const Key('route-archive')), findsOneWidget);
 
@@ -254,11 +254,11 @@ void main() {
     expect(row!.status.name, 'trashed');
     expect(row.statusBeforeTrash, 'archived');
 
-    // 回沉淀页核对回收站计数（归档页没有分区卡计数）。
-    await tapAndWait(tester, find.byKey(const Key('page-back')));
+    // 经侧栏「回收站」核对回收站计数。
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
-    expect(find.byKey(const Key('route-boxes')), findsOneWidget);
-    expect(trashCount(tester), '4');
+    expect(inList('trashList', '续订域名'), findsOneWidget);
+    expect(navCount(tester, 'trash'), '4');
     await shot(tester, 'boxes-04-archive-trashed');
   });
 
@@ -270,9 +270,7 @@ void main() {
     final guitarId = await trashedIdOf('学吉他');
     final refId = await trashedIdOf('证件扫描件存档');
 
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList', '学吉他'), findsOneWidget);
 
@@ -284,20 +282,20 @@ void main() {
     expect(guitar.status, Status.active);
     expect(guitar.trashedAt, isNull);
     expect(guitar.statusBeforeTrash, isNull, reason: '恢复清 statusBeforeTrash');
-    await tapAndWait(tester, find.byKey(const Key('boxSomeday')));
+    await tapAndWait(tester, find.byKey(const Key('nav-someday')));
     await settle(tester);
     expect(inList('somedayList', '学吉他'), findsOneWidget);
     await shot(tester, 'boxes-05-restore-someday-home');
 
     // 恢复 reference：回参考资料。
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(Key('restore-$refId')));
     await waitUntilGone(tester, inList('trashList', '证件扫描件存档'));
     final ref = await itemById(refId);
     expect(ref!.kind, Kind.reference);
     expect(ref.status, Status.active);
-    await tapAndWait(tester, find.byKey(const Key('boxReference')));
+    await tapAndWait(tester, find.byKey(const Key('nav-reference')));
     await settle(tester);
     expect(inList('referenceList', '证件扫描件存档'), findsOneWidget);
 
@@ -322,9 +320,7 @@ void main() {
     await settle(tester);
     expect(inList('inboxList', 'P8回收样例'), findsNothing);
 
-    await tapNavUntil(tester, 'nav-item-3', 'route-boxes');
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapNavUntil(tester, 'nav-trash', 'route-trash');
     await settle(tester);
     expect(inList('trashList', 'P8回收样例'), findsOneWidget);
     await tapAndWait(tester, find.byKey(Key('restore-$sampleId')));
@@ -382,9 +378,7 @@ void main() {
     );
 
     // 恢复项目：项目与同批子行动一起回原处。
-    await tapNavUntil(tester, 'nav-item-3', 'route-boxes');
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapNavUntil(tester, 'nav-trash', 'route-trash');
     await settle(tester);
     expect(inList('trashList', '五一家庭旅行'), findsOneWidget);
     await tapAndWait(tester, find.byKey(Key('restore-$tripId')));
@@ -444,9 +438,7 @@ void main() {
     expect(inList('projectList', '换新笔记本电脑'), findsNothing);
 
     // 恢复项目：同批两条子行动恢复，先单独删除的那条不动。
-    await tapNavUntil(tester, 'nav-item-3', 'route-boxes');
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapNavUntil(tester, 'nav-trash', 'route-trash');
     await settle(tester);
     expect(inList('trashList', '换新笔记本电脑'), findsOneWidget);
     await tapAndWait(tester, find.byKey(Key('restore-$laptopId')));
@@ -477,9 +469,7 @@ void main() {
     await settle(tester);
     expect(inList('projectChildren', '等促销下单'), findsOneWidget);
     expect(inList('projectChildren', '列出候选机型与评测'), findsNothing);
-    await tapNavUntil(tester, 'nav-item-3', 'route-boxes');
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapNavUntil(tester, 'nav-trash', 'route-trash');
     await settle(tester);
     await waitFor(tester, inList('trashList', '列出候选机型与评测'));
     await shot(tester, 'boxes-08-restore-keeps-alone-child');
@@ -495,9 +485,7 @@ void main() {
     await setCleanupGate('7', 1);
 
     await launchApp(tester);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList', 'P8清理探针-8天'), findsOneWidget);
     expect(inList('trashList', 'P8清理探针-6天'), findsOneWidget);
@@ -517,9 +505,7 @@ void main() {
     final expiredId = await trashedIdOf('P8清理探针-8天');
 
     await launchApp(tester);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList', 'P8清理探针-8天'), findsNothing);
     expect(inList('trashList', 'P8清理探针-6天'), findsOneWidget);

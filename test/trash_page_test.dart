@@ -45,24 +45,11 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> go(WidgetTester tester, String label) async {
-    final idx = switch (label) {
-      '行动' => 0,
-      '项目' => 1,
-      '收集' => 2,
-      '沉淀' => 3,
-      _ => 4,
-    };
-    await tester.tap(find.byKey(Key('nav-item-$idx')));
-    await settle(tester);
-  }
-
   Future<void> openTrashPage(WidgetTester tester) async {
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
+    // 2026-12-07 侧栏改版：回收站整页入口是侧栏「沉淀」分区的「回收站」（nav-trash）。
+    await tester.tap(find.byKey(const Key('nav-trash')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('openTrashPage')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-trash')), findsOneWidget);
   }
 
   testWidgets('B1：meta 未写时行 chip 用默认 30 天周期，剩余 ≤7 天红底', (tester) async {

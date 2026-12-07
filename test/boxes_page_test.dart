@@ -9,9 +9,10 @@ import 'package:monotask/main.dart';
 import 'package:monotask/ui/tokens.dart' show AppColorsLight;
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadButton;
 
-/// 沉淀页与回收站取证（05-沉淀 / 08-回收站 / boxes.md 判据 1-7）：
-/// 分区卡计数与跳转、卡片 / 列表视图切换持久化、回收站内联详情与
-/// 清除 chip、回收站整页两步清空、统计入口占位响应。
+/// 盒子页与回收站取证（2026-12-07 侧栏改版：沉淀汇总页取消，
+/// 未来可能会 / 参考资料 / 回收站是侧栏「沉淀」分区的独立入口，UI-SHELL-2）：
+/// 侧栏计数与列表一致、进盒子直接是条目列表、回炉与升级为行动落库、
+/// 回收站整页清除 chip 与两步清空（boxes.md AC-BOX-1/2、UI-BOX-6/8/9）。
 void main() {
   late AppDatabase db;
   late ValueNotifier<ThemeMode> themeMode;
@@ -47,16 +48,20 @@ void main() {
     await settle(tester);
   }
 
-  Future<void> go(WidgetTester tester, String label) async {
-    final idx = switch (label) {
-      '行动' => 0,
-      '项目' => 1,
-      '收集' => 2,
-      '沉淀' => 3,
-      _ => 4,
-    };
-    await tester.tap(find.byKey(Key('nav-item-$idx')));
-    await settle(tester);
+  /// 侧栏「沉淀」分区某项的计数控件没有专用 Key：取项内唯一的纯数字 Text。
+  int navCount(WidgetTester tester, String name) {
+    final texts = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byKey(Key('nav-$name')),
+            matching: find.byWidgetPredicate(
+              (w) => w is Text && RegExp(r'^\d+$').hasMatch(w.data ?? ''),
+            ),
+          ),
+        )
+        .toList();
+    expect(texts, hasLength(1), reason: 'nav-$name 应恰有一个计数控件');
+    return int.parse(texts.single.data!);
   }
 
   int at(int dayOffset) {
@@ -81,39 +86,37 @@ void main() {
     return item;
   }
 
-  testWidgets('判据1/2/5：分区卡计数一致，回炉与升级为行动落库', (tester) async {
+  testWidgets('AC-BOX-1 + AC-BOX-2 + UX-BOX-2：侧栏计数与盒子列表一致，进盒子直接是条目列表，回炉与升级为行动落库', (tester) async {
     await seedItem(Kind.someday, '想学陶艺', updatedAt: at(0));
     await seedItem(Kind.someday, '学吉他', updatedAt: at(-1));
     await seedItem(Kind.reference, '证件扫描件', updatedAt: at(-1));
 
     await pumpApp(tester);
-    await go(tester, '沉淀');
+    expect(navCount(tester, 'someday'), 2, reason: 'AC-BOX-1 未来可能会计数');
+    expect(navCount(tester, 'reference'), 1, reason: 'AC-BOX-1 参考资料计数');
 
-    final somedayCount =
-        tester.widget<Text>(find.byKey(const Key('box-count-someday')));
-    expect(somedayCount.data, '2', reason: '未来可能会计数');
-    final refCount =
-        tester.widget<Text>(find.byKey(const Key('box-count-reference')));
-    expect(refCount.data, '1', reason: '参考资料计数');
-
-    await tester.tap(find.byKey(const Key('boxSomeday')));
+    // AC-BOX-2：点侧栏「沉淀」分区的未来可能会，直接进入条目列表。
+    await tester.tap(find.byKey(const Key('nav-someday')));
     await settle(tester);
+    expect(find.byKey(const Key('route-someday')), findsOneWidget);
     expect(find.byKey(const Key('somedayList')), findsOneWidget);
     expect(find.text('想学陶艺'), findsOneWidget);
 
     // 升级为行动：kind/status = action/active（用一次性查询取 id，
-    // watch 流在 FakeAsync 测试体里拿不到首帧）
+    // watch 流在 FakeAsync 测试体里拿不到首帧）。
     final somedayItem = (await db.searchItems('想学陶艺')).single;
     await tester.tap(find.byKey(Key('upgrade-${somedayItem.id}')));
     await settle(tester);
+    expect(navCount(tester, 'someday'), 1, reason: '升级后侧栏计数跟随');
     final upgraded = await db.taskItemById(somedayItem.id);
     expect(upgraded!.kind, Kind.action);
     expect(upgraded.status, Status.active);
 
-    // 回炉：reference → inbox
+    // 回炉：reference → inbox。
     final refItem = (await db.searchItems('证件扫描件')).single;
-    await tester.tap(find.byKey(const Key('boxReference')));
+    await tester.tap(find.byKey(const Key('nav-reference')));
     await settle(tester);
+    expect(find.byKey(const Key('referenceList')), findsOneWidget);
     await tester.tap(find.byKey(Key('recycle-${refItem.id}')));
     await settle(tester);
     final recycled = await db.taskItemById(refItem.id);
@@ -122,52 +125,7 @@ void main() {
     await closeDb(tester);
   });
 
-  testWidgets('判据3：视图切换持久化，退出再进保持所选视图', (tester) async {
-    await seedItem(Kind.someday, '学吉他', updatedAt: at(0));
-    await pumpApp(tester);
-    await go(tester, '沉淀');
-    expect(find.byKey(const Key('boxes-detail')), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('boxesView-list')));
-    await settle(tester);
-    expect(find.byKey(const Key('boxes-table')), findsOneWidget);
-
-    await go(tester, '行动');
-    await go(tester, '沉淀');
-    expect(find.byKey(const Key('boxes-table')), findsOneWidget,
-        reason: '视图选择持久化到 local_meta');
-    expect(await db.metaGet('boxesView'), 'list');
-
-    await tester.tap(find.byKey(const Key('boxesView-card')));
-    await settle(tester);
-    expect(find.byKey(const Key('boxes-detail')), findsOneWidget);
-    await closeDb(tester);
-  });
-
-  testWidgets('回收站内联详情：清除 chip 与恢复', (tester) async {
-    await db.metaSet('trashCycleDays', '30');
-    final item = await db.createItem(kind: Kind.reference, title: '过期海报');
-    await TransitionService(db).trash(item.id);
-
-    await pumpApp(tester);
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
-    await settle(tester);
-    expect(find.byKey(const Key('trashList')), findsOneWidget);
-    expect(find.text('30 天后清除'), findsOneWidget);
-
-    // 恢复 → 回收站清空；UX-BOX-7：回原处（reference 回参考资料，不是回炉）
-    await tester.tap(find.byKey(Key('restore-${item.id}')));
-    await settle(tester);
-    expect(find.byKey(const Key('trashList')), findsNothing);
-    final restored = await db.taskItemById(item.id);
-    expect(restored!.kind, Kind.reference, reason: '恢复回原处（UX-BOX-7）');
-    expect(restored.status, Status.active);
-    expect(restored.trashedAt, isNull);
-    await closeDb(tester);
-  });
-
-  testWidgets('B1：meta 未写时 chip 用默认 30 天周期渲染，剩余 ≤7 天红底', (tester) async {
+  testWidgets('B1：回收站整页 meta 未写时 chip 用默认 30 天周期渲染，剩余 ≤7 天红底', (tester) async {
     // 不写 trashCycleDays meta（审计 B1：默认设置下 chip 永不显示）。
     final item = await db.createItem(kind: Kind.reference, title: '过期海报');
     await TransitionService(db).trash(item.id);
@@ -183,9 +141,9 @@ void main() {
     );
 
     await pumpApp(tester);
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
+    await tester.tap(find.byKey(const Key('nav-trash')));
     await settle(tester);
+    expect(find.byKey(const Key('route-trash')), findsOneWidget);
     expect(find.text('1 天后清除'), findsOneWidget);
     final chip = tester.widget<Container>(
       find.byKey(Key('trash-clear-${item.id}')),
@@ -206,11 +164,9 @@ void main() {
     }
 
     await pumpApp(tester);
-    await go(tester, '沉淀');
-    await tester.tap(find.byKey(const Key('boxTrash')));
+    await tester.tap(find.byKey(const Key('nav-trash')));
     await settle(tester);
-    await tester.tap(find.byKey(const Key('openTrashPage')));
-    await settle(tester);
+    expect(find.byKey(const Key('route-trash')), findsOneWidget);
     expect(find.text('待清除'), findsOneWidget);
 
     // 取消：确认条消失，条目还在
@@ -232,16 +188,6 @@ void main() {
     // TopBarButton 的 key 落在内部 ShadButton 上：断言 onPressed 为 null = 置灰
     final btn = tester.widget<ShadButton>(find.byKey(const Key('emptyTrash')));
     expect(btn.onPressed, isNull, reason: '空态清空按钮置灰');
-    await closeDb(tester);
-  });
-
-  testWidgets('判据7：统计入口点击有响应（占位）', (tester) async {
-    await pumpApp(tester);
-    await go(tester, '沉淀');
-    expect(find.byKey(const Key('boxes-stats')), findsNothing);
-    await tester.tap(find.byKey(const Key('boxStats')));
-    await settle(tester);
-    expect(find.byKey(const Key('boxes-stats')), findsOneWidget);
     await closeDb(tester);
   });
 }

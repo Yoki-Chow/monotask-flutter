@@ -32,7 +32,7 @@ void main() {
 
   /// 设置页「标签管理」造一个标签（用户路径），返回 tagId。
   Future<String> createTagViaSettings(WidgetTester tester, String name) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);
@@ -347,12 +347,7 @@ void main() {
     expect(committed.archivedAt, isNotNull);
 
     // 归档出现该条。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    expect(find.textContaining('条已归档'), findsOneWidget);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(inRoute('archive', find.text('等促销下单')), findsOneWidget);
     await shot(tester, 'projects-07-child-auto-archived');
@@ -363,7 +358,7 @@ void main() {
   ) async {
     await launchApp(tester);
     // 设置切「手动归档」。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-reviewArchive')));
     await settle(tester);
@@ -536,11 +531,7 @@ void main() {
     expect(row!.status, Status.archived);
 
     // 归档详情出现该项目，行内类型字「项目」。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(inRoute('archive', find.text('验证项目')), findsOneWidget);
     await shot(tester, 'projects-10-archived');

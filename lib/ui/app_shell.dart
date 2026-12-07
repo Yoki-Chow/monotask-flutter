@@ -30,7 +30,8 @@ import 'tokens.dart';
 
 /// 侧栏工作台壳（DECISIONS.md 2026-11-09 决策，2026-12-02 按 design/pages/ 重构）：
 /// 顶部 40px 标题栏（logo + 窗口三键）｜ 左侧栏 244 / 折叠 64 ｜ 内容区 ｜ 右侧按需详情面板 240。
-/// 导航走 [AppRouter]：侧栏入口 enter，流程页 push（判断 / 引导 / 回收站 / 回顾 / 归档 / 搜索）。
+/// 导航走 [AppRouter]：侧栏一级项 enter，流程页 push（判断 / 引导 /
+/// 沉淀分区五项 / 归档 / 搜索 / 设置，UI-SHELL-10）。
 /// 快捷键：Ctrl+B 折叠侧栏、Esc 收起详情或退一级（页面可经 [PageHotkeys] 接管）、
 /// Ctrl+F 全局搜索、Ctrl+A 交给当前页面（行动页：全选 / 进入多选）、
 /// Ctrl+Alt+Space 交给当前页面（收集页：展开收集面板并聚焦标题）。
@@ -144,6 +145,16 @@ class _AppShellState extends State<AppShell> {
   void _toggleCollapsed() {
     final auto = _lastLayout != ShellLayout.wide;
     setState(() => _userCollapsed = !(_userCollapsed ?? auto));
+  }
+
+  /// 「沉淀」分区页的返回（UI-SHELL-10 push / back）：回进入前的页面；
+  /// 没有上一页时回收集（同设置的兜底）。
+  void _backOrCollect() {
+    if (_router.canBack) {
+      _router.back();
+    } else {
+      _router.enter(AppRoute.collect);
+    }
   }
 
   void _openDetail(String id) {
@@ -312,9 +323,21 @@ class _AppShellState extends State<AppShell> {
           onOpenLogs: widget.openDataDir,
         ),
       ),
-      AppRoute.boxes => _route(
+      AppRoute.someday => _route(
         route,
-        BoxesPage(db: widget.db, onOpenDetail: _openDetail),
+        SomedayPage(
+          db: widget.db,
+          onExit: _backOrCollect,
+          onOpenDetail: _openDetail,
+        ),
+      ),
+      AppRoute.reference => _route(
+        route,
+        ReferencePage(
+          db: widget.db,
+          onExit: _backOrCollect,
+          onOpenDetail: _openDetail,
+        ),
       ),
       AppRoute.trash => _route(
         route,

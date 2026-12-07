@@ -7,7 +7,7 @@
 //                    模块走整页，详情高抽屉（0.85）。
 //   C 侧滑翻页    —— 底栏 + PageView 横滑 + 悬浮收集按钮，详情半屏抽屉（0.55）。
 //
-// 页面组件复用正式实现（ActionsPage / ProjectsPage / CollectPage / BoxesPage /
+// 页面组件复用正式实现（ActionsPage / ProjectsPage / CollectPage / SomedayPage /
 // SettingsPage / DetailPane），数据走真实 drift 库（模拟器上可随时卸载重置）。
 // 启动：flutter run --dart-define=ANDROID_SHELL_PROTO=true
 // 依据 prototype 技能：无测试、无错误处理、选型后整体丢弃，勿搬运进正式实现。
@@ -47,7 +47,11 @@ Widget _modulePage(int i, AppDatabase db, ValueNotifier<ThemeMode> themeMode,
     0 => ActionsPage(db: db, onOpenDetail: onOpenDetail),
     1 => ProjectsPage(db: db, onOpenDetail: onOpenDetail),
     2 => CollectPage(db: db, onOpenDetail: onOpenDetail),
-    3 => BoxesPage(db: db, onOpenDetail: onOpenDetail),
+    3 => SomedayPage(
+        db: db,
+        onExit: () {},
+        onOpenDetail: onOpenDetail,
+      ),
     _ => SettingsPage(
         db: db,
         themeMode: themeMode,

@@ -72,12 +72,10 @@ void main() {
     expect(afterConfirm.trashedAt, isNotNull);
     await shot(tester, 'judge-02-trash-confirmed');
 
-    // 界面佐证：回收站里出现该条（回收站列表入口只在沉淀，AC-BOX-4）。
+    // 界面佐证：回收站里出现该条（列表入口只在侧栏「沉淀」分区，AC-BOX-4）。
     await tapAndWait(tester, find.byKey(const Key('judgeExit')));
     await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxTrash')));
+    await tapAndWait(tester, find.byKey(const Key('nav-trash')));
     await settle(tester);
     expect(inList('trashList', first.title), findsOneWidget);
   });
@@ -206,7 +204,7 @@ void main() {
   ) async {
     await launchApp(tester);
     // 设置「收集」分类打开「收件箱减压出口」开关。
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-collect')));
     await settle(tester);

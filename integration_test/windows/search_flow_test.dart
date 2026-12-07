@@ -48,7 +48,7 @@ void main() {
 
   /// 设置页「标签管理」造一个标签（用户路径），返回 tagId。
   Future<String> createTagViaSettings(WidgetTester tester, String name) async {
-    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
     await settle(tester);
@@ -362,15 +362,11 @@ void main() {
     await shot(tester, 'search-08-inbox-local');
   });
 
-  testWidgets('AC-SRCH-5 + UX-SRCH-7 + UI-SRCH-1：归档局部搜索命中；页头「关闭」退出搜索回沉淀', (
+  testWidgets('AC-SRCH-5 + UX-SRCH-7 + UI-SRCH-1：归档局部搜索命中；页头「关闭」退出搜索回进入前的页面', (
     tester,
   ) async {
     await launchApp(tester);
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     await inputText(tester, 'search-input-archiveSearch', '域名');
     await settle(tester);
@@ -381,7 +377,7 @@ void main() {
     // 返回键离开归档页，再 Ctrl+F 进搜索，点页头「关闭」退出。
     await tapAndWait(tester, find.byKey(const Key('page-back')));
     await settle(tester);
-    expect(find.byKey(const Key('route-boxes')), findsOneWidget);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
 
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
@@ -391,6 +387,6 @@ void main() {
     await tapAndWait(tester, find.byKey(const Key('searchExit')));
     await settle(tester);
     expect(find.byKey(const Key('route-search')), findsNothing);
-    expect(find.byKey(const Key('route-boxes')), findsOneWidget);
+    expect(find.byKey(const Key('route-collect')), findsOneWidget);
   });
 }

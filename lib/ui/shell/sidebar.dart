@@ -8,9 +8,11 @@ import '../tokens.dart';
 import 'app_router.dart';
 import 'saved_views.dart';
 
-/// 侧栏（01-行动 页：40,76 244x860 #F7F7F9，右缘 1px #E9EAEE 分隔线）。
-/// 自上而下：行动 / 项目 / 收集 / 沉淀（带计数）→ 清单视图 → 标签·两级分组（带计数）
-/// → 底部 设置 / 同步状态 / 折叠开关。折叠态 64px 纯图标 + 计数（行动-折叠边栏 页）。
+/// 侧栏（UI-SHELL-2，2026-12-07 改版）：一级项 行动 / 项目 / 收集（带计数）
+/// → 「清单视图」分区 → 「沉淀」分区（未来可能会 / 参考资料 / 归档 / 回收站，
+/// 各带计数；回顾）→ 「标签 · 两级分组」分区 → 底部两行（设置；同步状态按钮
+/// 与折叠开关同一行）。折叠态 64px：一级项与「沉淀」五项成 44x44 图标块，
+/// 清单视图与标签分区隐藏（UI-SHELL-4）。
 class Sidebar extends StatelessWidget {
   final AppDatabase db;
   final SavedViewsStore savedViews;
@@ -27,12 +29,23 @@ class Sidebar extends StatelessWidget {
     required this.onToggleCollapsed,
   });
 
-  static const _destinations = [
-    (route: AppRoute.actions, label: '行动', icon: LucideIcons.circleCheck),
-    (route: AppRoute.projects, label: '项目', icon: LucideIcons.folder),
-    (route: AppRoute.collect, label: '收集', icon: LucideIcons.inbox),
-    (route: AppRoute.boxes, label: '沉淀', icon: LucideIcons.archive),
+  /// 「沉淀」分区五项（UI-SHELL-2）：前四项带计数，回顾不带；都是带返回的
+  /// 页面（push / back，UI-SHELL-10）。
+  static const _boxesItems = [
+    (route: AppRoute.someday, label: '未来可能会', icon: LucideIcons.calendarClock),
+    (route: AppRoute.reference, label: '参考资料', icon: LucideIcons.bookMarked),
+    (route: AppRoute.archive, label: '归档', icon: LucideIcons.archive),
+    (route: AppRoute.trash, label: '回收站', icon: LucideIcons.trash),
+    (route: AppRoute.review, label: '回顾', icon: LucideIcons.refreshCw),
   ];
+
+  /// 沉淀分区的计数流（前四项；回顾无计数）。
+  Stream<List<TaskItem>> _boxesCountStream(AppRoute route) => switch (route) {
+    AppRoute.someday => db.watchSomeday(),
+    AppRoute.reference => db.watchReference(),
+    AppRoute.archive => db.watchArchived(),
+    _ => db.watchTrashed(),
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +84,23 @@ class Sidebar extends StatelessWidget {
                     AppTokens.space2,
                   ),
                   children: [
-                    for (final (i, dest) in _destinations.indexed)
+                    for (final (i, dest) in [
+                      (
+                        route: AppRoute.actions,
+                        label: '行动',
+                        icon: LucideIcons.circleCheck,
+                      ),
+                      (
+                        route: AppRoute.projects,
+                        label: '项目',
+                        icon: LucideIcons.folder,
+                      ),
+                      (
+                        route: AppRoute.collect,
+                        label: '收集',
+                        icon: LucideIcons.inbox,
+                      ),
+                    ].indexed)
                       Padding(
                         padding: EdgeInsets.only(
                           bottom: wide ? AppTokens.space1 : 10,
@@ -82,30 +111,22 @@ class Sidebar extends StatelessWidget {
                           label: dest.label,
                           selected: highlight == dest.route,
                           collapsed: !wide,
-                          count: switch (dest.route) {
-                            AppRoute.actions => _CountText(
-                              stream: db.watchActions(),
-                              accent: highlight == dest.route,
-                              pill: !wide,
-                            ),
-                            AppRoute.projects => _CountText(
-                              stream: db.watchProjects(),
-                              accent: highlight == dest.route,
-                              pill: !wide,
-                            ),
-                            AppRoute.collect => _CountText(
-                              stream: db.watchInbox(),
-                              accent: highlight == dest.route,
-                              pill: !wide,
-                            ),
-                            _ => null,
-                          },
+                          count: _CountText(
+                            stream: switch (dest.route) {
+                              AppRoute.actions => db.watchActions(),
+                              AppRoute.projects => db.watchProjects(),
+                              _ => db.watchInbox(),
+                            },
+                            accent: highlight == dest.route,
+                            pill: !wide,
+                          ),
                           onTap: () => router.enter(dest.route),
                         ),
                       ),
                     // 清单视图分区（UI-FLT-2 / UI-SHELL-2 / UI-FLT-7）：内置
                     // 「等待中」常显（计数 = 等待中条数，清空后仍在计数 0），
                     // 用户保存的视图排在其后；分区不随保存视图数隐藏。
+                    // 折叠态整个分区隐藏（UI-SHELL-4）。
                     AnimatedBuilder(
                       animation: savedViews,
                       builder: (context, _) => _Section(
@@ -152,6 +173,32 @@ class Sidebar extends StatelessWidget {
                             ),
                         ],
                       ),
+                    ),
+                    // 「沉淀」分区（UI-SHELL-2）：展开 = 标题 + 五项；折叠 =
+                    // 五项 44x44 图标块，标题不渲染（UI-SHELL-4）。
+                    _Section(
+                      collapsed: !wide,
+                      caption: '沉淀',
+                      keepChildrenWhenCollapsed: true,
+                      children: [
+                        for (final dest in _boxesItems)
+                          _SidebarItem(
+                            key: Key('nav-${dest.route.name}'),
+                            icon: dest.icon,
+                            label: dest.label,
+                            sub: wide,
+                            selected: highlight == dest.route,
+                            collapsed: !wide,
+                            count: dest.route == AppRoute.review
+                                ? null
+                                : _CountText(
+                                    stream: _boxesCountStream(dest.route),
+                                    accent: highlight == dest.route,
+                                    pill: !wide,
+                                  ),
+                            onTap: () => router.push(dest.route),
+                          ),
+                      ],
                     ),
                     StreamBuilder<List<Tag>>(
                       stream: db.watchTags(),
@@ -212,6 +259,8 @@ class Sidebar extends StatelessWidget {
                   ],
                 ),
               ),
+              // 底部两行（UI-SHELL-2）：设置一行；同步状态按钮（左）与折叠
+              // 开关（右）同一行。折叠态只剩绿点（居中 x=32），开关独占一行。
               Padding(
                 padding: EdgeInsets.fromLTRB(
                   AppTokens.sidebarInset,
@@ -223,7 +272,7 @@ class Sidebar extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _SidebarItem(
-                      key: const Key('nav-item-4'),
+                      key: const Key('nav-item-3'),
                       icon: LucideIcons.settings,
                       label: '设置',
                       selected: router.current == AppRoute.settings,
@@ -232,63 +281,31 @@ class Sidebar extends StatelessWidget {
                       // 设置页「返回」（UI-SET-13 / UX-SET-1）回的就是它。
                       onTap: () => router.push(AppRoute.settings),
                     ),
-                    const SizedBox(height: AppTokens.space2),
-                    Row(
-                      key: const Key('sync-status'),
-                      // 折叠态点居中到 x=32（页稿画在 x=24，看是画图偏移，居中更合理）。
-                      mainAxisAlignment: wide
-                          ? MainAxisAlignment.start
-                          : MainAxisAlignment.center,
-                      children: [
-                        if (wide) ...[
-                          Container(
-                            key: const Key('sync-dot'),
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              // 绿点读主题色板 token（UI-SHELL-9 / UI-SHELL-12），
-                              // 深色用 AppColorsDark.success，不写死浅色值。
-                              color: colors.custom['success'],
-                              shape: BoxShape.circle,
-                            ),
+                    if (wide) ...[
+                      const SizedBox(height: AppTokens.space2),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          const _SyncStatus(),
+                          const Spacer(),
+                          _CollapseToggle(
+                            collapsed: collapsed,
+                            onToggleCollapsed: onToggleCollapsed,
                           ),
-                          const SizedBox(width: 10),
-                          Text('仅本地', style: _captionStyle(theme, colors)),
-                        ] else
-                          Container(
-                            key: const Key('sync-dot'),
-                            width: 8,
-                            height: 8,
-                            margin: const EdgeInsets.only(top: 8),
-                            decoration: BoxDecoration(
-                              color: colors.custom['success'],
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: AppTokens.space2),
-                    Align(
-                      alignment: wide ? Alignment.centerLeft : Alignment.center,
-                      child: Tooltip(
-                        message: collapsed ? '展开边栏' : '折叠边栏',
-                        waitDuration: const Duration(milliseconds: 300),
-                        child: ShadIconButton.ghost(
-                          key: const Key('sidebar-collapse'),
-                          width: 32,
-                          height: 32,
-                          padding: EdgeInsets.zero,
-                          icon: Icon(
-                            collapsed
-                                ? LucideIcons.panelLeftOpen
-                                : LucideIcons.panelLeftClose,
-                            size: 16,
-                            color: colors.mutedForeground,
-                          ),
-                          onPressed: onToggleCollapsed,
+                        ],
+                      ),
+                    ] else ...[
+                      const SizedBox(height: AppTokens.space2),
+                      const _SyncStatus(collapsedOnly: true),
+                      const SizedBox(height: AppTokens.space2),
+                      Align(
+                        alignment: Alignment.center,
+                        child: _CollapseToggle(
+                          collapsed: collapsed,
+                          onToggleCollapsed: onToggleCollapsed,
                         ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -300,29 +317,131 @@ class Sidebar extends StatelessWidget {
       },
     );
   }
-
-  static TextStyle _captionStyle(ShadThemeData theme, ShadColorScheme colors) =>
-      theme.textTheme.custom['caption']!.copyWith(
-        color: colors.custom['textFaint'],
-      );
 }
 
-/// 分区说明（「清单视图」「标签 · 两级分组」：fs=12 粗体 #8A8D96，20 高）。
+/// 同步状态按钮（UI-SHELL-9 可感知面）：绿点 +「仅本地」；折叠态只剩绿点，
+/// 居中到 x=32（rail 内）。同步通道实现之前点击无动作（2026-12-07 已确认）。
+class _SyncStatus extends StatelessWidget {
+  final bool collapsedOnly;
+
+  const _SyncStatus({this.collapsedOnly = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = ShadTheme.of(context);
+    final colors = theme.colorScheme;
+    if (collapsedOnly) {
+      return SizedBox(
+        key: const Key('sync-status'),
+        height: 24,
+        child: Center(
+          child: Container(
+            key: const Key('sync-dot'),
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: colors.custom['success'],
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      );
+    }
+    return Row(
+      key: const Key('sync-status'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          key: const Key('sync-dot'),
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            // 绿点读主题色板 token（UI-SHELL-9 / UI-SHELL-12），
+            // 深色用 AppColorsDark.success，不写死浅色值。
+            color: colors.custom['success'],
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Text(
+          '仅本地',
+          style: theme.textTheme.custom['caption']!.copyWith(
+            color: colors.custom['textFaint'],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// 折叠开关（侧栏左下角 / Ctrl+B）。
+class _CollapseToggle extends StatelessWidget {
+  final bool collapsed;
+  final VoidCallback onToggleCollapsed;
+
+  const _CollapseToggle({
+    required this.collapsed,
+    required this.onToggleCollapsed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = ShadTheme.of(context).colorScheme;
+    return Tooltip(
+      message: collapsed ? '展开边栏' : '折叠边栏',
+      waitDuration: const Duration(milliseconds: 300),
+      child: ShadIconButton.ghost(
+        key: const Key('sidebar-collapse'),
+        width: 32,
+        height: 32,
+        padding: EdgeInsets.zero,
+        icon: Icon(
+          collapsed ? LucideIcons.panelLeftOpen : LucideIcons.panelLeftClose,
+          size: 16,
+          color: colors.mutedForeground,
+        ),
+        onPressed: onToggleCollapsed,
+      ),
+    );
+  }
+
+}
+
+/// 分区（「清单视图」「沉淀」「标签 · 两级分组」：fs=12 粗体 #8A8D96，20 高）。
+/// [keepChildrenWhenCollapsed] = true 的分区（「沉淀」）在折叠态保留子项
+/// （44x44 图标块），只隐藏标题（UI-SHELL-4）；其余分区折叠态整体隐藏。
+/// 分区标题折叠按钮与 5 行上限（UI-SHELL-18）不在本组件，后续工作包落地。
 class _Section extends StatelessWidget {
   final bool collapsed;
   final String caption;
   final List<Widget> children;
+  final bool keepChildrenWhenCollapsed;
+
   const _Section({
     required this.collapsed,
     required this.caption,
     required this.children,
+    this.keepChildrenWhenCollapsed = false,
   });
 
   @override
   Widget build(BuildContext context) {
     if (collapsed) {
-      // 折叠态不显示分区与二级项（行动-折叠边栏 页只有 4 个主项 + 设置）。
-      return const SizedBox.shrink();
+      if (!keepChildrenWhenCollapsed) {
+        // 折叠态不显示分区与二级项（行动-折叠边栏 页只有主项 + 沉淀五项 + 设置）。
+        return const SizedBox.shrink();
+      }
+      // 「沉淀」分区：只剩五项图标块，每项节距 54（块 44 + 间 10）。
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final child in children)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: child,
+            ),
+        ],
+      );
     }
     final theme = ShadTheme.of(context);
     return Padding(
@@ -597,7 +716,8 @@ class _TagCount extends StatelessWidget {
   }
 }
 
-/// 一级导航计数（行动 / 项目 / 收件箱）：展开 = 12 号 textFaint（选中 accent）；
+/// 一级导航计数（行动 / 项目 / 收件箱）与「沉淀」分区计数（未来可能会 /
+/// 参考资料 / 归档 / 回收站）：展开 = 12 号 textFaint（选中 accent）；
 /// 折叠 = 22x16 药丸（选中蓝底白字，否则 surfaceHigh 底 + border 描边 + muted 字）。
 class _CountText extends StatelessWidget {
   final Stream<List<TaskItem>> stream;

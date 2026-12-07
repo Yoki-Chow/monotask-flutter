@@ -70,15 +70,29 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('侧栏展开 244：四个主项带计数，设置在底部，标签分区可见', (tester) async {
+  testWidgets('侧栏展开 244：三个一级项带计数，沉淀分区五项，设置在底部，标签分区可见', (tester) async {
     await pumpApp(tester);
 
     final rail = tester.getRect(find.byKey(const Key('nav-rail')));
     expect(rail.width, AppTokens.sidebarWidth);
     expect(rail.top, AppTokens.titleBarHeight);
 
-    for (var i = 0; i < 4; i++) {
+    // 一级项 行动 / 项目 / 收集；设置句柄是 nav-item-3（nav-item-4 已取消）。
+    for (var i = 0; i < 3; i++) {
       expect(find.byKey(Key('nav-item-$i')), findsOneWidget);
+    }
+    expect(find.byKey(const Key('nav-item-3')), findsOneWidget, reason: '设置');
+    expect(find.byKey(const Key('nav-item-4')), findsNothing);
+
+    // 「沉淀」分区五项（UI-SHELL-2）。
+    for (final key in [
+      'nav-someday',
+      'nav-reference',
+      'nav-archive',
+      'nav-trash',
+      'nav-review',
+    ]) {
+      expect(find.byKey(Key(key)), findsOneWidget);
     }
     expect(
       find.descendant(
@@ -107,6 +121,7 @@ void main() {
         matching: find.text('沉淀'),
       ),
       findsOneWidget,
+      reason: '「沉淀」只是分区标题，一级项里没有它',
     );
     expect(find.text('标签 · 两级分组'), findsOneWidget);
     // UI-FLT-7 / UI-SHELL-2：清单视图分区常显，无保存视图时只有内置「等待中」一项。
@@ -119,8 +134,14 @@ void main() {
       findsOneWidget,
     );
 
-    final settings = tester.getRect(find.byKey(const Key('nav-item-4')));
+    // 底部两行：设置；同步状态按钮（左）与折叠开关（右）同一行。
+    final settings = tester.getRect(find.byKey(const Key('nav-item-3')));
     expect(settings.bottom, lessThanOrEqualTo(900 - 16));
+    final sync = tester.getRect(find.byKey(const Key('sync-status')));
+    final toggle = tester.getRect(find.byKey(const Key('sidebar-collapse')));
+    expect((sync.center.dy - toggle.center.dy).abs(), lessThan(2),
+        reason: '同步状态按钮与折叠开关同一行');
+    expect(sync.left, lessThan(toggle.left), reason: '同步状态按钮在左');
     expect(find.text('设置'), findsOneWidget);
     await finish(tester);
   });
@@ -244,14 +265,14 @@ void main() {
     // 折叠态不渲染标签文本；悬停 400ms（等待 300ms 延迟 + 渲染帧）后 tooltip 出现。
     final gesture = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await gesture.addPointer(
-      location: tester.getCenter(find.byKey(const Key('nav-item-3'))),
+      location: tester.getCenter(find.byKey(const Key('nav-someday'))),
     );
     addTearDown(gesture.removePointer);
     await tester.pump(const Duration(milliseconds: 400));
     expect(
       find.descendant(
         of: find.byKey(const Key('nav-rail')),
-        matching: find.text('沉淀'),
+        matching: find.text('未来可能会'),
       ),
       findsOneWidget,
       reason: 'A4 折叠图标悬停出 tooltip（文本与展开态标签相同）',
@@ -259,7 +280,7 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('路由：侧栏五个入口各到对应页面，默认落在收集', (tester) async {
+  testWidgets('路由：侧栏各入口各到对应页面，默认落在收集', (tester) async {
     await pumpApp(tester);
     expect(
       find.byKey(const Key('route-collect')),
@@ -268,14 +289,18 @@ void main() {
     );
 
     final expected = {
-      0: 'route-actions',
-      1: 'route-projects',
-      2: 'route-collect',
-      3: 'route-boxes',
-      4: 'route-settings',
+      'nav-item-0': 'route-actions',
+      'nav-item-1': 'route-projects',
+      'nav-item-2': 'route-collect',
+      'nav-someday': 'route-someday',
+      'nav-reference': 'route-reference',
+      'nav-archive': 'route-archive',
+      'nav-trash': 'route-trash',
+      'nav-review': 'route-review',
+      'nav-item-3': 'route-settings',
     };
     for (final entry in expected.entries) {
-      await tester.tap(find.byKey(Key('nav-item-${entry.key}')));
+      await tester.tap(find.byKey(Key(entry.key)));
       await tester.pumpAndSettle();
       expect(find.byKey(Key(entry.value)), findsOneWidget);
     }
