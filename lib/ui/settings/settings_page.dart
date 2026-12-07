@@ -1198,10 +1198,12 @@ class _SettingsPageState extends State<SettingsPage> {
           Expanded(
             child: Text(
               '#${tag.name}',
+              // UI-TAG-3：组行加粗。
               style: theme.textTheme.small.copyWith(
                 color: isGroup
                     ? colors.foreground
                     : colors.mutedForeground,
+                fontWeight: isGroup ? FontWeight.w600 : null,
               ),
             ),
           ),

@@ -15,6 +15,9 @@ class ScheduleView extends StatefulWidget {
   final List<TaskItem> actions;
   final List<TaskItem> waiting;
   final Map<String, List<Tag>> tagsByItem;
+
+  /// 全库标签（UI-TAG-5 行尾 chip 全路径拼父名用）。
+  final Map<String, Tag> tagsById;
   final Map<String, String> projectTitles;
   final void Function(String itemId) onOpenDetail;
   final void Function(String id) onComplete;
@@ -24,6 +27,7 @@ class ScheduleView extends StatefulWidget {
     required this.actions,
     required this.waiting,
     required this.tagsByItem,
+    this.tagsById = const {},
     required this.projectTitles,
     required this.onOpenDetail,
     required this.onComplete,
@@ -189,6 +193,7 @@ class _ScheduleViewState extends State<ScheduleView> {
                       ActionRow(
                         item: item,
                         tags: widget.tagsByItem[item.id] ?? const [],
+                        tagsById: widget.tagsById,
                         projectTitle: item.parentID == null
                             ? null
                             : widget.projectTitles[item.parentID!],

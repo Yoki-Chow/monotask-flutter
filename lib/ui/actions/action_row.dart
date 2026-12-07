@@ -4,15 +4,20 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
+import '../shared/tag_picker.dart';
 import '../shared/task_row.dart';
 
 /// 行动页的一行（01-行动 页）：完成圈 + 标题 14 + 说明 12 textFaint，
-/// 行尾依次 #标签（可多个）/ 所属项目 / 循环天数 / 时间 chip（accent）；
+/// 行尾依次 #标签（可多个，组内子标签显示 `#组名/标签名` 全路径，UI-TAG-5）/
+/// 所属项目 / 循环天数 / 时间 chip（accent）；
 /// 等待中条目行尾为琥珀色「已等 N 天」或「HH:mm 提醒」。
 /// 「以后」组里无日程的条目与「等待中」组标题灰字（dimmed）。
 class ActionRow extends StatelessWidget {
   final TaskItem item;
   final List<Tag> tags;
+
+  /// 全库标签（UI-TAG-5 全路径拼父名用）；缺省只写 `#名`。
+  final Map<String, Tag> tagsById;
   final String? projectTitle;
   final bool selectionMode;
   final bool checked;
@@ -33,6 +38,7 @@ class ActionRow extends StatelessWidget {
     super.key,
     required this.item,
     this.tags = const [],
+    this.tagsById = const {},
     this.projectTitle,
     this.selectionMode = false,
     this.checked = false,
@@ -53,7 +59,7 @@ class ActionRow extends StatelessWidget {
     final trailing = <Widget>[
       for (final tag in tags) ...[
         MetaChip(
-          '#${tag.name}',
+          tagDisplayPath(tag, tagsById),
           icon: LucideIcons.tag,
           keyName: 'tag-${tag.id}',
         ),

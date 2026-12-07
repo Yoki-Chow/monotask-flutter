@@ -300,9 +300,13 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
                       future: widget.db.tagById(id),
                       builder: (context, snap) {
                         final tag = snap.data;
-                        return ShadBadge.secondary(
-                          key: Key('pickedTag-$id'),
-                          child: Text(tag == null ? '?' : '#${tag.name}'),
+                        // UI-TAG-1：已选 badge 点按即移除（再点列表行也可取消）。
+                        return GestureDetector(
+                          onTap: () => setState(() => _selected.remove(id)),
+                          child: ShadBadge.secondary(
+                            key: Key('pickedTag-$id'),
+                            child: Text(tag == null ? '?' : '#${tag.name}'),
+                          ),
                         );
                       },
                     ),

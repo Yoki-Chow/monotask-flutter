@@ -129,6 +129,9 @@ class _ActionsPageState extends State<ActionsPage> {
   StreamSubscription<List<TaskItem>>? _itemsSub;
   final List<StreamSubscription<dynamic>> _subs = [];
   Map<String, List<Tag>> _tagsByItem = {};
+
+  /// 全库标签（UI-TAG-5：行尾子标签 chip 拼 `#组名/标签名` 全路径）。
+  Map<String, Tag> _tagsById = {};
   Map<String, String> _projectTitles = {};
   List<TaskItem> _waiting = [];
   List<TaskItem> _settledToday = [];
@@ -141,6 +144,10 @@ class _ActionsPageState extends State<ActionsPage> {
     super.initState();
     _applyArg(widget.arg);
     _listen(widget.db.watchTagsByItem(), (m) => _tagsByItem = m);
+    _listen(
+      widget.db.watchTags(),
+      (tags) => _tagsById = {for (final t in tags) t.id: t},
+    );
     _listen(
       widget.db.watchProjects(),
       (list) => _projectTitles = {for (final p in list) p.id: p.title},
@@ -1062,6 +1069,7 @@ class _ActionsPageState extends State<ActionsPage> {
         actions: _scope == _Scope.actions ? items : const [],
         waiting: _scope == _Scope.actions ? _waitingFiltered : items,
         tagsByItem: _tagsByItem,
+        tagsById: _tagsById,
         projectTitles: _projectTitles,
         onOpenDetail: widget.onOpenDetail,
         onComplete: _complete,
@@ -1115,6 +1123,7 @@ class _ActionsPageState extends State<ActionsPage> {
               ActionRow(
                 item: item,
                 tags: _tagsByItem[item.id] ?? const [],
+                tagsById: _tagsById,
                 projectTitle: item.parentID == null
                     ? null
                     : _projectTitles[item.parentID!],
@@ -1298,6 +1307,7 @@ class _ActionsPageState extends State<ActionsPage> {
     return ActionRow(
       item: item,
       tags: _tagsByItem[id] ?? const [],
+      tagsById: _tagsById,
       projectTitle: item.parentID == null
           ? null
           : _projectTitles[item.parentID!],

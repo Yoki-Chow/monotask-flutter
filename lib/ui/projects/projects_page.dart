@@ -48,6 +48,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
   /// 关闭时子行动列表只剩未完成条目（AC-FLT-6）。
   bool _showCompleted = false;
 
+  /// 全库标签（UI-TAG-5：项目行元信息里的子标签拼 `#组名/标签名` 全路径）。
+  Map<String, Tag> _tagsById = {};
+
   /// 标签筛选（projects.md project-tags）：选中标签 + 组展开结果。
   String? _tagFilterID;
   Set<String>? _resolvedTagIDs;
@@ -60,6 +63,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
     super.initState();
     widget.db.metaGet('showCompleted').then((v) {
       if (mounted) setState(() => _showCompleted = v == '1');
+    });
+    widget.db.watchTags().listen((tags) {
+      if (mounted) {
+        setState(() => _tagsById = {for (final t in tags) t.id: t});
+      }
     });
   }
 
@@ -341,6 +349,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
                         done: t.done,
                         total: t.total,
                         tags: tagsByItem[p.id] ?? const <Tag>[],
+                        tagsById: _tagsById,
                         onTap: () => _select(p, layout),
                       );
                     },
@@ -592,6 +601,9 @@ class _ProjectRow extends StatefulWidget {
   final int done;
   final int total;
   final List<Tag> tags;
+
+  /// 全库标签（UI-TAG-5 全路径拼父名用）。
+  final Map<String, Tag> tagsById;
   final VoidCallback onTap;
 
   const _ProjectRow({
@@ -600,6 +612,7 @@ class _ProjectRow extends StatefulWidget {
     required this.done,
     required this.total,
     required this.tags,
+    required this.tagsById,
     required this.onTap,
   });
 
@@ -621,7 +634,8 @@ class _ProjectRowState extends State<_ProjectRow> {
       widget.project.scheduledAt != null
           ? '预计 ${_shortDate(widget.project.scheduledAt!)}'
           : '无期限',
-      if (tag != null) '#${tag.name}',
+      // UI-TAG-5：行内标签全路径记法（组内子标签 `#组名/标签名`）。
+      if (tag != null) tagDisplayPath(tag, widget.tagsById),
     ].join(' · ');
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),

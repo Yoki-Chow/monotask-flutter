@@ -86,4 +86,47 @@ void main() {
       await db.close();
     } catch (_) {}
   });
+
+  testWidgets('UI-TAG-1：已选 badge 点按移除，确认只落剩余集合', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final tagSvc = TagService(db);
+    final home = await tagSvc.createTag(name: '在家中');
+    final energy = await tagSvc.createTag(name: '精力充沛时');
+    await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
+    await settle(tester);
+
+    final dialogFuture = showTagPicker(
+      tester.element(find.byKey(const Key('route-collect'))),
+      db: db,
+      initiallySelected: {home.id, energy.id},
+    );
+    await settleOverlay(tester);
+
+    // 两个已选 badge 都在；点「在家中」badge 即移除。
+    expect(find.byKey(Key('pickedTag-${home.id}')), findsOneWidget);
+    expect(find.byKey(Key('pickedTag-${energy.id}')), findsOneWidget);
+    await tester.tap(find.byKey(Key('pickedTag-${home.id}')));
+    await settle(tester);
+    expect(
+      find.byKey(Key('pickedTag-${home.id}')),
+      findsNothing,
+      reason: 'UI-TAG-1 badge 点按移除',
+    );
+    expect(find.byKey(Key('pickedTag-${energy.id}')), findsOneWidget);
+
+    // 确认（tagPickerConfirm pop 出剩余集合）：只落剩余集合（精力充沛时）。
+    await tester.tap(find.byKey(const Key('tagPickerConfirm')));
+    await settleOverlay(tester);
+    final picked = await dialogFuture;
+    expect(picked, {energy.id}, reason: '移除后的集合不包含被点掉的标签');
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
+    try {
+      await db.close();
+    } catch (_) {}
+  });
 }

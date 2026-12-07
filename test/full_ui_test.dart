@@ -539,6 +539,15 @@ void main() {
       findsOneWidget,
       reason: '组内子标签全路径显示',
     );
+    // UI-TAG-5：行动行尾的子标签 chip 同样写 `#组名/标签名` 全路径（P12-6）。
+    expect(
+      find.descendant(
+        of: find.byKey(Key('task-row-${action.id}')),
+        matching: find.text('#工作/深排'),
+      ),
+      findsOneWidget,
+      reason: 'UI-TAG-5 行尾子标签 chip 全路径',
+    );
 
     // 摘掉
     await tester.tap(find.byKey(const Key('detailTagsEdit')));
@@ -853,6 +862,11 @@ void main() {
       scrollable: settingsScrollable,
     );
     expect(inRoute('settings', find.text('#工作')), findsOneWidget);
+    // UI-TAG-3：组行加粗（600）。
+    final groupText = tester.widget<Text>(
+      inRoute('settings', find.text('#工作')),
+    );
+    expect(groupText.style!.fontWeight, FontWeight.w600, reason: 'UI-TAG-3 组行加粗');
     await revealAndTap(find.byKey(const Key('newTag')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('promptInput')), '宅家');
@@ -860,6 +874,15 @@ void main() {
     await tester.tap(find.byKey(const Key('promptConfirm')));
     await settle(tester);
     expect(inRoute('settings', find.text('#宅家')), findsOneWidget);
+    // 未分组行不加粗（对照）。
+    final ungroupedText = tester.widget<Text>(
+      inRoute('settings', find.text('#宅家')),
+    );
+    expect(
+      ungroupedText.style!.fontWeight,
+      isNot(FontWeight.w600),
+      reason: '未分组行不加粗',
+    );
 
     // 重命名 宅家 → 居家
     final zhaijia = (await db.allTags()).singleWhere((t) => t.name == '宅家');
