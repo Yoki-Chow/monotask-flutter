@@ -165,7 +165,7 @@ class _JudgePageState extends State<JudgePage> {
   /// 归类「垃圾箱」先出确认对话框（UI-SHELL-15 / AC-JDG-7）：取消不过卡。
   Future<void> _confirm() async {
     final target = _choice;
-    if (target == null) {
+    if (target == null || (_mutexLocked && target is! ToAction && target is! ToWaiting)) {
       await _skip();
       return;
     }
@@ -190,6 +190,10 @@ class _JudgePageState extends State<JudgePage> {
     if (!ok || !mounted) return;
     await _commit(target);
   }
+
+  /// 归属互斥（AC-JDG-3 / UI-JDG-11）：已挂项目的条目不提供「项目 / 未来可能会 /
+  /// 垃圾箱」三项，确认时同样拒掉互斥目标（视作跳过）。
+  bool get _mutexLocked => _current?.parentID != null;
 
   Future<void> _commit(ClassifyTarget target, {bool complete = false}) async {
     final item = _current;
@@ -481,7 +485,8 @@ class _JudgePageState extends State<JudgePage> {
             onTap: _skip,
           ),
         ],
-        if (!_guide && _relief && layout != ShellLayout.minimal) ...[
+        // 减压出口（UI-JDG-4）：设置开启且宽布局才显示。
+        if (!_guide && _relief && layout == ShellLayout.wide) ...[
           gap,
           TopBarButton(
             keyName: 'judgeRelief',
@@ -774,6 +779,9 @@ class _JudgePageState extends State<JudgePage> {
       projectLabel = '新建项目';
     }
     final colors = ShadTheme.of(context).colorScheme;
+    // 归属互斥（AC-JDG-3 / UI-JDG-11）：已挂项目的条目不渲染「项目 / 未来可能会 /
+    // 垃圾箱」三行，等待行成为末行（不画尾部分隔线）。
+    final locked = _mutexLocked;
     return ListView(
       key: const Key('judge-choices'),
       padding: EdgeInsets.zero,
@@ -788,16 +796,17 @@ class _JudgePageState extends State<JudgePage> {
           selected: choice is ToAction,
           onTap: () => setState(() => _choice = const ToAction()),
         ),
-        _ChoiceRow(
-          keyName: 'judgePickProject',
-          icon: LucideIcons.folder,
-          iconColor: colors.custom['success']!,
-          label: '项目',
-          selected: choice is ToProjectAction || choice is ToNewProject,
-          trailing: projectLabel,
-          onTap: () => setState(() => _picking = !_picking),
-        ),
-        if (_picking) ...[
+        if (!locked)
+          _ChoiceRow(
+            keyName: 'judgePickProject',
+            icon: LucideIcons.folder,
+            iconColor: colors.custom['success']!,
+            label: '项目',
+            selected: choice is ToProjectAction || choice is ToNewProject,
+            trailing: projectLabel,
+            onTap: () => setState(() => _picking = !_picking),
+          ),
+        if (!locked && _picking) ...[
           _ChoiceRow(
             keyName: 'judgeNewProject',
             label: '新建项目（以卡片标题命名）',
@@ -826,26 +835,29 @@ class _JudgePageState extends State<JudgePage> {
           iconColor: colors.custom['warning']!,
           label: '等待',
           selected: choice is ToWaiting,
+          last: locked,
           onTap: () => setState(() => _choice = const ToWaiting()),
         ),
-        _ChoiceRow(
-          keyName: 'judgeToSomeday',
-          icon: LucideIcons.sparkles,
-          iconColor: colors.custom['someday']!,
-          label: '未来可能会',
-          selected: choice is ToSomeday,
-          onTap: () => setState(() => _choice = const ToSomeday()),
-        ),
-        _ChoiceRow(
-          keyName: 'judgeToTrash',
-          icon: LucideIcons.trash,
-          iconColor: colors.destructive,
-          label: '垃圾箱',
-          danger: true,
-          selected: choice is ToTrash,
-          last: true,
-          onTap: () => setState(() => _choice = const ToTrash()),
-        ),
+        if (!locked)
+          _ChoiceRow(
+            keyName: 'judgeToSomeday',
+            icon: LucideIcons.sparkles,
+            iconColor: colors.custom['someday']!,
+            label: '未来可能会',
+            selected: choice is ToSomeday,
+            onTap: () => setState(() => _choice = const ToSomeday()),
+          ),
+        if (!locked)
+          _ChoiceRow(
+            keyName: 'judgeToTrash',
+            icon: LucideIcons.trash,
+            iconColor: colors.destructive,
+            label: '垃圾箱',
+            danger: true,
+            selected: choice is ToTrash,
+            last: true,
+            onTap: () => setState(() => _choice = const ToTrash()),
+          ),
       ],
     );
   }

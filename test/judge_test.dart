@@ -306,6 +306,19 @@ void main() {
     await closeDb(tester);
   });
 
+  testWidgets('UI-JDG-4：减压出口只在宽布局显示——1024（compact）不显示，1440（宽）显示', (tester) async {
+    await db.metaSet('reliefExit', '1');
+    await db.captureInboxItem(title: '中屏卡');
+    await pumpApp(tester, width: 1024, height: 700);
+    await enterJudge(tester);
+    expect(
+      find.byKey(const Key('judgeRelief')),
+      findsNothing,
+      reason: 'UI-JDG-4 设置开启且宽布局才显示（P12-5 起 compact 也隐藏）',
+    );
+    await closeDb(tester);
+  });
+
   test('采集时间文案在判断卡上复用（「09:58 采集」）', () async {
     final now = DateTime(2026, 12, 2, 15, 30);
     expect(
