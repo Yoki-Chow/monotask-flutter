@@ -906,7 +906,7 @@ class _ActionsPageState extends State<ActionsPage> {
                     key: const Key('selection-count'),
                     style: theme.textTheme.small.copyWith(
                       color: colors.primary,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const Spacer(),
@@ -1310,7 +1310,7 @@ class _GroupHeader extends StatelessWidget {
           title,
           style: theme.textTheme.p.copyWith(
             color: theme.colorScheme.foreground,
-            fontWeight: FontWeight.w600,
+            fontWeight: FontWeight.w700,
           ),
         ),
       ),

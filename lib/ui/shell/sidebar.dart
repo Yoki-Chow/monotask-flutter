@@ -694,7 +694,7 @@ class _SidebarItem extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.p.copyWith(
                     color: fg,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
               ),
@@ -766,7 +766,7 @@ class _TagItem extends StatelessWidget {
                     color: selected
                         ? colors.primary
                         : (child ? colors.mutedForeground : colors.foreground),
-                    fontWeight: group ? FontWeight.w600 : FontWeight.w400,
+                    fontWeight: group ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
               ),

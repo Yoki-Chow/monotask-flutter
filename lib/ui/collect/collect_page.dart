@@ -408,7 +408,7 @@ class _CollectPageState extends State<CollectPage> {
             title,
             style: theme.textTheme.p.copyWith(
               color: theme.colorScheme.foreground,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),

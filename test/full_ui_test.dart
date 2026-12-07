@@ -845,11 +845,11 @@ void main() {
       scrollable: settingsScrollable,
     );
     expect(inRoute('settings', find.text('#工作')), findsOneWidget);
-    // UI-TAG-3：组行加粗（600）。
+    // UI-TAG-3：组行加粗（700）。
     final groupText = tester.widget<Text>(
       inRoute('settings', find.text('#工作')),
     );
-    expect(groupText.style!.fontWeight, FontWeight.w600, reason: 'UI-TAG-3 组行加粗');
+    expect(groupText.style!.fontWeight, FontWeight.w700, reason: 'UI-TAG-3 组行加粗');
     await revealAndTap(find.byKey(const Key('newTag')));
     await tester.pump(const Duration(milliseconds: 300));
     await tester.enterText(find.byKey(const Key('promptInput')), '宅家');
@@ -863,8 +863,8 @@ void main() {
     );
     expect(
       ungroupedText.style!.fontWeight,
-      isNot(FontWeight.w600),
-      reason: '未分组行不加粗',
+      FontWeight.w500,
+      reason: '未分组行字重 500',
     );
 
     // 重命名 宅家 → 居家

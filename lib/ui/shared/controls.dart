@@ -98,7 +98,7 @@ class _Segment extends StatelessWidget {
           label,
           style: theme.textTheme.small.copyWith(
             color: fg,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),
@@ -166,7 +166,7 @@ class StatusTab extends StatelessWidget {
               label,
               style: theme.textTheme.small.copyWith(
                 color: fg,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
             if (count != null) ...[
@@ -177,7 +177,7 @@ class StatusTab extends StatelessWidget {
                   color: selected || accentCount
                       ? colors.primary
                       : colors.custom['textFaint'],
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w700,
                 ),
               ),
             ],

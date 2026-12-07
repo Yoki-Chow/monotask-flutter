@@ -182,7 +182,7 @@ void main() {
     await shot(tester, 'settings-01-two-columns');
   });
 
-  testWidgets('UI-SET-13：分类项几何与三态：高 34、距栏缘内缩 12、图标 20 加间距 12、选中 accentSoft/accentForeground/600、悬停 surfaceHigh', (
+  testWidgets('UI-SET-13：分类项几何与三态：高 34、距栏缘内缩 12、图标 20 加间距 12、选中 accentSoft/accentForeground/700、悬停 surfaceHigh', (
     tester,
   ) async {
     await launchApp(tester);
@@ -210,7 +210,7 @@ void main() {
     final selectedText = tester.widget<Text>(
       find.descendant(of: item('appearance'), matching: find.byType(Text)),
     );
-    expect(selectedText.style!.fontWeight, FontWeight.w600);
+    expect(selectedText.style!.fontWeight, FontWeight.w700);
     expect(selectedText.style!.color, colors.accentForeground);
     final selectedIcon = tester.widget<Icon>(
       find.descendant(of: item('appearance'), matching: find.byType(Icon)),
@@ -228,7 +228,7 @@ void main() {
     final idleText = tester.widget<Text>(
       find.descendant(of: item('collect'), matching: find.byType(Text)),
     );
-    expect(idleText.style!.fontWeight, FontWeight.w400);
+    expect(idleText.style!.fontWeight, FontWeight.w500);
     expect(idleText.style!.color, colors.foreground);
     final idleIcon = tester.widget<Icon>(
       find.descendant(of: item('collect'), matching: find.byType(Icon)),
@@ -271,7 +271,7 @@ void main() {
     );
   });
 
-  testWidgets('UI-SET-16 + UI-SET-17：外观分类页：页标题 20/600 与卡内文字左对齐、标题下 24 第一张卡；卡 surfaceLow 无边框圆角 12；行高 70 左右内缩 16、控件右对齐垂直居中', (
+  testWidgets('UI-SET-16 + UI-SET-17：外观分类页：页标题 20/700 与卡内文字左对齐、标题下 24 第一张卡；卡 surfaceLow 无边框圆角 12；行高 70 左右内缩 16、控件右对齐垂直居中', (
     tester,
   ) async {
     await launchApp(tester);
@@ -285,7 +285,7 @@ void main() {
     final titleRect = tester.getRect(titleFinder.first);
     final titleStyle = tester.widget<Text>(titleFinder.first).style!;
     expect(titleStyle.fontSize, AppTokens.subtitle, reason: 'UI-SET-16 标题 20 号');
-    expect(titleStyle.fontWeight, FontWeight.w600, reason: 'UI-SET-16 字重 600');
+    expect(titleStyle.fontWeight, FontWeight.w700, reason: 'UI-SET-16 字重 700');
     expect(
       titleRect.top - scrollRect.top,
       AppTokens.settingsContentTopPadding,

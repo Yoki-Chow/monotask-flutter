@@ -46,7 +46,7 @@ class EmptyState extends StatelessWidget {
             title,
             style: theme.textTheme.p.copyWith(
               color: colors.foreground,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
           if (description != null) ...[
@@ -121,7 +121,7 @@ class ErrorState extends StatelessWidget {
             title,
             style: theme.textTheme.p.copyWith(
               color: colors.foreground,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: AppTokens.space1),
@@ -345,7 +345,7 @@ class AppToast extends StatelessWidget {
                   '重试',
                   style: theme.textTheme.custom['caption']!.copyWith(
                     color: colors.primary,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
               ),

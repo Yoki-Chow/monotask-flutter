@@ -128,7 +128,7 @@ class _TagFilterDropdownState extends State<TagFilterDropdown> {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
       style: theme.textTheme.small.copyWith(
-        fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+        fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
       ),
     );
     if (selected) {

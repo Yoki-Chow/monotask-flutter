@@ -459,7 +459,7 @@ class _SettingsPageState extends State<SettingsPage> {
             '$categoryLabel › ${entry.title}',
             style: theme.textTheme.p.copyWith(
               color: selected ? colors.accentForeground : colors.foreground,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -708,7 +708,7 @@ class _SettingsPageState extends State<SettingsPage> {
             title,
             style: theme.textTheme.h2.copyWith(
               color: colors.foreground,
-              fontWeight: FontWeight.w600,
+              fontWeight: FontWeight.w700,
             ),
           ),
         ),
@@ -1202,7 +1202,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 color: isGroup
                     ? colors.foreground
                     : colors.mutedForeground,
-                fontWeight: isGroup ? FontWeight.w600 : null,
+                fontWeight: isGroup ? FontWeight.w700 : null,
               ),
             ),
           ),
@@ -1338,7 +1338,7 @@ class _CategoryItemState extends State<_CategoryItem> {
                   widget.label,
                   style: theme.textTheme.p.copyWith(
                     color: selected ? colors.accentForeground : colors.foreground,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                   ),
                 ),
               ],

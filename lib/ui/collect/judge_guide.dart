@@ -593,7 +593,7 @@ class _GuideFlowState extends State<GuideFlow> {
             label,
             style: theme.textTheme.custom['caption']!.copyWith(
               color: selected ? colors.primary : colors.mutedForeground,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
         ),

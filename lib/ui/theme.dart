@@ -32,46 +32,46 @@ TextStyle _style(double size, double height, FontWeight weight) => TextStyle(
 ShadTextTheme _buildTextTheme() => ShadTextTheme(
   family: appFontFamily,
   // 页面标题（01-行动 318,100 fs=28 粗体）。
-  h1Large: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w600),
-  h1: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w600),
+  h1Large: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w700),
+  h1: _style(AppTokens.title, AppTokens.titleHeight, FontWeight.w700),
   // 卡片标题（03-判断 340,188 fs=20 常规）。
   h2: _style(AppTokens.subtitle, AppTokens.subtitleHeight, FontWeight.w500),
   // 分区标题（07-判断引导 340,324 fs=18 粗体）。
   h3: _style(
     AppTokens.subtitleLarge,
     AppTokens.subtitleLargeHeight,
-    FontWeight.w600,
+    FontWeight.w700,
   ),
   // 正文加粗（列表分组头「今天 · 11月21日 周六」fs=14 粗体）。
-  h4: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w600),
+  h4: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w700),
   // 正文（任务标题 fs=14）。
-  p: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w400),
+  p: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w500),
   lead: _style(
     AppTokens.subtitleLarge,
     AppTokens.subtitleLargeHeight,
-    FontWeight.w400,
+    FontWeight.w500,
   ),
   large: _style(
     AppTokens.subtitleLarge,
     AppTokens.subtitleLargeHeight,
-    FontWeight.w600,
+    FontWeight.w700,
   ),
   // 按钮文字（ShadButton 默认槽位；设计控件标签 12.5 → 14，字重 500）。
   small: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w500),
   // 次级正文（判断卡说明 fs=14 #6B6F76）。
-  muted: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w400),
+  muted: _style(AppTokens.body, AppTokens.bodyHeight, FontWeight.w500),
   custom: {
     // 说明文字 / 时间戳 / 标签 chip（fs=12）。
     'caption': _style(
       AppTokens.caption,
       AppTokens.captionHeight,
-      FontWeight.w400,
+      FontWeight.w500,
     ),
     // 侧栏分区说明「清单视图」「标签 · 两级分组」（fs=12 粗体）。
     'captionStrong': _style(
       AppTokens.caption,
       AppTokens.captionHeight,
-      FontWeight.w600,
+      FontWeight.w700,
     ),
   },
 );

@@ -321,7 +321,7 @@ class _SearchPageState extends State<SearchPage> {
                         '没有找到「$_submitted」的相关内容',
                         style: theme.textTheme.p.copyWith(
                           color: colors.foreground,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 6),
@@ -392,7 +392,7 @@ class _SearchPageState extends State<SearchPage> {
           label,
           style: theme.textTheme.custom['caption']!.copyWith(
             color: selected ? colors.primary : colors.mutedForeground,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
       ),

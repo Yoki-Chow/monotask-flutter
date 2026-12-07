@@ -180,7 +180,7 @@ class _TrashPageState extends State<TrashPage> {
                       Text(
                         '待清除',
                         style: theme.textTheme.p.copyWith(
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 8),

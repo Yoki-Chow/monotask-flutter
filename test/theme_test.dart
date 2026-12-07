@@ -112,25 +112,25 @@ void main() {
 
   group('字阶 = 13-交互状态（12 / 14 / 18 / 20 / 28）', () {
     final t = appThemeLight.textTheme;
-    test('h1 28/600，h2 20/500，h3 18/600，h4 14/600', () {
+    test('h1 28/700，h2 20/500，h3 18/700，h4 14/700', () {
       expect(t.h1.fontSize, 28);
-      expect(t.h1.fontWeight, FontWeight.w600);
+      expect(t.h1.fontWeight, FontWeight.w700);
       expect(t.h2.fontSize, 20);
       expect(t.h2.fontWeight, FontWeight.w500);
       expect(t.h3.fontSize, 18);
-      expect(t.h3.fontWeight, FontWeight.w600);
+      expect(t.h3.fontWeight, FontWeight.w700);
       expect(t.h4.fontSize, 14);
-      expect(t.h4.fontWeight, FontWeight.w600);
+      expect(t.h4.fontWeight, FontWeight.w700);
     });
-    test('p 14/400，small（按钮）14/500，caption 12/400，captionStrong 12/600', () {
+    test('p 14/500，small（按钮）14/500，caption 12/500，captionStrong 12/700', () {
       expect(t.p.fontSize, 14);
-      expect(t.p.fontWeight, FontWeight.w400);
+      expect(t.p.fontWeight, FontWeight.w500);
       expect(t.small.fontSize, 14);
       expect(t.small.fontWeight, FontWeight.w500);
       expect(t.custom['caption']!.fontSize, 12);
-      expect(t.custom['caption']!.fontWeight, FontWeight.w400);
+      expect(t.custom['caption']!.fontWeight, FontWeight.w500);
       expect(t.custom['captionStrong']!.fontSize, 12);
-      expect(t.custom['captionStrong']!.fontWeight, FontWeight.w600);
+      expect(t.custom['captionStrong']!.fontWeight, FontWeight.w700);
     });
     test('所有槽位不出现 12 以下字号', () {
       final sizes = [

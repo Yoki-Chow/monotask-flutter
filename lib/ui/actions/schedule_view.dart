@@ -175,7 +175,7 @@ class _ScheduleViewState extends State<ScheduleView> {
         Text(
           '${_selected.month}月${_selected.day}日 周${_weekdays[_selected.weekday - 1]}',
           key: const Key('calendar-day-title'),
-          style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w600),
+          style: theme.textTheme.p.copyWith(fontWeight: FontWeight.w700),
         ),
         Expanded(
           child: dayItems.isEmpty
@@ -259,8 +259,8 @@ class _DayCell extends StatelessWidget {
               style: theme.textTheme.p.copyWith(
                 color: fg,
                 fontWeight: isToday || selected
-                    ? FontWeight.w600
-                    : FontWeight.w400,
+                    ? FontWeight.w700
+                    : FontWeight.w500,
               ),
             ),
             if (count > 0)

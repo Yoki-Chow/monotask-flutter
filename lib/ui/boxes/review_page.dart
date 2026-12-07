@@ -370,7 +370,7 @@ class _ReviewPageState extends State<ReviewPage> {
                   title,
                   style: theme.textTheme.p.copyWith(
                     color: visited ? colors.primary : colors.foreground,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -449,7 +449,7 @@ class _ReviewPageState extends State<ReviewPage> {
               '本次回顾完成',
               style: theme.textTheme.p.copyWith(
                 color: colors.foreground,
-                fontWeight: FontWeight.w600,
+                fontWeight: FontWeight.w700,
               ),
             ),
           ),

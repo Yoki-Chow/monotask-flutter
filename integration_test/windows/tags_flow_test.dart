@@ -126,7 +126,7 @@ void main() {
     );
     final homeId = await createTagViaSettings(tester, name: '在家中');
 
-    // UI-TAG-3：设置「标签管理」组行加粗（600），未分组行不加粗。
+    // UI-TAG-3：设置「标签管理」组行加粗（700），未分组行 500。
     // 侧栏也渲染 `#工作`，限定在设置页的标签行（tagRow-<id>）内。
     final groupText = tester.widget<Text>(
       find.descendant(
@@ -134,14 +134,14 @@ void main() {
         matching: find.text('#工作'),
       ),
     );
-    expect(groupText.style!.fontWeight, FontWeight.w600, reason: 'UI-TAG-3 组行加粗');
+    expect(groupText.style!.fontWeight, FontWeight.w700, reason: 'UI-TAG-3 组行加粗');
     final ungroupedText = tester.widget<Text>(
       find.descendant(
         of: find.byKey(Key('tagRow-$homeId')),
         matching: find.text('#在家中'),
       ),
     );
-    expect(ungroupedText.style!.fontWeight, isNot(FontWeight.w600));
+    expect(ungroupedText.style!.fontWeight, FontWeight.w500);
 
     // UI-TAG-5：行动行尾子标签 chip 写 `#工作/深排` 全路径。
     await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
