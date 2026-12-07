@@ -347,7 +347,7 @@ void main() {
     await shot(tester, 'settings-02-appearance');
   });
 
-  testWidgets('UI-SET-17 + UI-SET-3：收集分类：两行 70 高、相邻行 1px divider（首行上方末行下方不画）、开关开启色 accent、说明在标题下方', (
+  testWidgets('UI-SET-17 + UI-SET-3：收集分类：两行 70 高、相邻行 1px divider（首行上方末行下方不画）、开关开启色 primary、说明在标题下方', (
     tester,
   ) async {
     await launchApp(tester);
@@ -371,15 +371,50 @@ void main() {
       lessThanOrEqualTo(cardRect.bottom),
     );
 
-    // 开关：开启色 accent（2026-12-07 已确认），默认关、右对齐垂直居中
+    // 开关：开启色 primary（2026-12-07 文档改版，与行动页「显示已完成」开关相同），
+    // 默认关、右对齐垂直居中。开启色不写在调用处，走全局主题
+    // （theme.dart 的 switchTheme.checkedTrackColor = primary）。
     final sw = tester.widget<ShadSwitch>(
       find.byKey(const Key('settings-reliefExit')),
     );
     expect(sw.value, isFalse, reason: '减压出口默认关');
-    expect(sw.checkedTrackColor, colors.accent, reason: 'UI-SET 开关开启色 accent');
+    expect(sw.checkedTrackColor, isNull, reason: 'UI-SET-3 调用处不传开启色，样式走全局主题');
     final swRect = tester.getRect(find.byKey(const Key('settings-reliefExit')));
     expect(swRect.right, row2.right - AppTokens.space4);
     expect(swRect.center.dy, row2.center.dy);
+
+    // 开启后轨道渲染主题 primary（UI-SET-2 验收：浅色、深色下开启轨道都是 primary；
+    // 本测试跑在系统主题下，colors 取路由根解析后的色）。开关的值在写入落库、
+    // FutureBuilder 重读之后才翻（_saveMeta → setState → 新 future），用有界等待。
+    // 开关子树里轨道的 ShadDecorator 在滑块的之前，取第一个。末尾点回默认关。
+    Color? trackColor() => tester
+        .widgetList<ShadDecorator>(
+          find.descendant(
+            of: find.byKey(const Key('settings-reliefExit')),
+            matching: find.byType(ShadDecorator),
+          ),
+        )
+        .first
+        .decoration!
+        .color;
+    Future<void> pumpUntilTrack(Color color) async {
+      for (var i = 0; i < 20 && trackColor() != color; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    expect(trackColor(), colors.input, reason: '关态轨道 input');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('settings-reliefExit')));
+    await pumpUntilTrack(colors.primary);
+    expect(
+      trackColor(),
+      colors.primary,
+      reason: 'UI-SET-3 开启后轨道 primary',
+    );
+    await tester.tap(find.byKey(const Key('settings-reliefExit')));
+    await pumpUntilTrack(colors.input);
+    expect(trackColor(), colors.input, reason: '关回后轨道回 input');
 
     // 说明（UI-SET-17：标题下方说明 small 色 mutedForeground）
     final desc = tester.widget<Text>(

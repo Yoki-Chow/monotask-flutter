@@ -955,18 +955,17 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
-  /// 开关：样式沿用设计系统（轨道 38x22），开启色用 accent
-  /// （docs/ui/windows/settings.md，2026-12-07 已确认）。
+  /// 开关：样式沿用设计系统（轨道 38x22），开启色用全局主题的 primary，
+  /// 与行动页「显示已完成」开关相同
+  /// （docs/ui/windows/settings.md 第 49 行、design-system.md 开关，2026-12-07）。
   Widget _appSwitch({
     required String keyName,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    final colors = ShadTheme.of(context).colorScheme;
     return ShadSwitch(
       key: Key(keyName),
       value: value,
-      checkedTrackColor: colors.accent,
       onChanged: onChanged,
     );
   }
