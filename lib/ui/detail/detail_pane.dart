@@ -11,6 +11,7 @@ import '../shared/dialogs.dart';
 import '../shared/format.dart';
 import '../shared/tag_picker.dart';
 import '../shell/shell_scope.dart';
+import '../tokens.dart';
 
 /// 右栏详情：展示选中条目全字段，并承载状态迁移操作。
 /// 全局第二条删除路径（编辑详情页删除）在此（schema.md / boxes.md）。
@@ -91,38 +92,66 @@ class _DetailPaneState extends State<DetailPane> {
                 child: Text('条目已不存在', style: theme.textTheme.muted),
               );
             }
-            return SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Wrap(
-                    spacing: 6,
+            // UI-SHELL-17：上下两段。上段是标题与描述，描述占满剩余高度，
+            // 内容超高时上段内滚动；下段是属性区，底对齐紧贴底部操作区
+            //（UI-SHELL-16 操作区固定在面板底部，不随内容滚动）。
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      AppTokens.space4,
+                      0,
+                      AppTokens.space4,
+                      AppTokens.space3,
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Wrap(
+                          spacing: 6,
+                          children: [
+                            ShadBadge.secondary(
+                              child: Text(
+                                _kindLabels[item.kind] ?? item.kind.name,
+                              ),
+                            ),
+                            ShadBadge.outline(
+                              child: Text(
+                                _statusLabels[item.status] ?? item.status.name,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(item.title, style: theme.textTheme.h3),
+                        if (item.note != null && item.note!.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(item.note!, style: theme.textTheme.muted),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppTokens.space4,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      ShadBadge.secondary(
-                        child: Text(_kindLabels[item.kind] ?? item.kind.name),
-                      ),
-                      ShadBadge.outline(
-                        child:
-                            Text(_statusLabels[item.status] ?? item.status.name),
-                      ),
+                      ..._fields(context, item),
+                      if (item.kind == Kind.action || item.kind == Kind.project)
+                        _tagSection(context, item),
+                      const ShadSeparator.horizontal(),
+                      const SizedBox(height: 12),
+                      ..._actions(context, item),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Text(item.title, style: theme.textTheme.h3),
-                  if (item.note != null && item.note!.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(item.note!, style: theme.textTheme.muted),
-                  ],
-                  const SizedBox(height: 12),
-                  ..._fields(context, item),
-                  if (item.kind == Kind.action || item.kind == Kind.project)
-                    _tagSection(context, item),
-                  const ShadSeparator.horizontal(),
-                  const SizedBox(height: 12),
-                  ..._actions(context, item),
-                ],
-              ),
+                ),
+              ],
             );
           },
         );

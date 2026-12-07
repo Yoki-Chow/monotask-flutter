@@ -384,6 +384,48 @@ void main() {
     await finish(tester);
   });
 
+  testWidgets('详情面板宽度：拖左缘超上限停在 600 落库，同一库重启后保持', (tester) async {
+    await pumpApp(tester);
+    scopeOf(tester).openDetail('no-such-item');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+
+    Future<double> dragLeftEdge(double dx) async {
+      final handle = tester.getCenter(
+        find.byKey(const Key('detail-panel-resize')),
+      );
+      final g = await tester.startGesture(handle);
+      await g.moveTo(handle - Offset(dx, 0));
+      await tester.pump();
+      await g.up();
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      return tester.getRect(find.byKey(const Key('detail-panel'))).width;
+    }
+
+    expect(
+      await dragLeftEdge(1000),
+      AppTokens.detailPanelMaxWidth,
+      reason: 'UI-SHELL-6 拖超上限停在 600',
+    );
+    expect(
+      await db.metaGet('detailPanelWidth'),
+      '600',
+      reason: '拖后宽度写入 local_meta',
+    );
+
+    // 重启等价（UI-SHELL-6 跨重启记忆的主机取证）：卸载整棵 App，
+    // DetailPanel State 随之销毁，再挂载时 initState 重新从 meta 读宽。
+    await finish(tester);
+    await pumpApp(tester);
+    scopeOf(tester).openDetail('no-such-item');
+    await tester.pumpAndSettle(const Duration(milliseconds: 300));
+    expect(
+      tester.getRect(find.byKey(const Key('detail-panel'))).width,
+      AppTokens.detailPanelMaxWidth,
+      reason: '重启后宽度保持 600',
+    );
+    await finish(tester);
+  });
+
   testWidgets('断点：1024 宽自动折叠侧栏且不显示详情；800 宽进入 minimal；1440 恢复', (tester) async {
     await pumpApp(tester, size: const Size(1024, 700));
     expect(scopeOf(tester).layout, ShellLayout.compact);

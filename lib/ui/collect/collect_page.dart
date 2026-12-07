@@ -236,34 +236,43 @@ class _CollectPageState extends State<CollectPage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PageHeader(
-                title: '收集',
-                trailing: [
-                  if (layout == ShellLayout.wide) ...[
-                    SearchBox(
-                      keyName: 'inboxSearch',
-                      placeholder: '搜索收件箱…',
-                      onChanged: (v) => setState(() => _query = v),
-                    ),
-                    const SizedBox(width: AppTokens.space3),
-                  ],
-                  TopBarButton(
-                    keyName: 'quickEntry',
-                    label: layout == ShellLayout.minimal
-                        ? '快速入口'
-                        : '快速入口 Ctrl+Alt+Space',
-                    icon: LucideIcons.keyboard,
-                    onTap: _quickCapture,
-                  ),
-                  const SizedBox(width: 14),
-                  TopBarButton(
-                    keyName: 'openJudge',
-                    label: items == null ? '开始判断' : '开始判断 ${items.length}',
-                    icon: judgeEnabled ? LucideIcons.circleCheck : null,
-                    style: TopBarButtonStyle.primary,
-                    onTap: judgeEnabled ? _startJudge : null,
-                  ),
-                ],
+              // UI-SHELL-6 面板可拖到 600：1440 窗口下页面区最窄 596，页头
+              // 搜索框（260）+ 完整快捷键标签放不下。沿用本页按 layout 降级的
+              // 模式，按内容宽降级：不足时藏搜索框、快捷键标签缩短。
+              // 阈值与让位优先级是产品偏好，待确认。
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final roomy = constraints.maxWidth >= 700;
+                  return PageHeader(
+                    title: '收集',
+                    trailing: [
+                      if (layout == ShellLayout.wide && roomy) ...[
+                        SearchBox(
+                          keyName: 'inboxSearch',
+                          placeholder: '搜索收件箱…',
+                          onChanged: (v) => setState(() => _query = v),
+                        ),
+                        const SizedBox(width: AppTokens.space3),
+                      ],
+                      TopBarButton(
+                        keyName: 'quickEntry',
+                        label: layout == ShellLayout.minimal || !roomy
+                            ? '快速入口'
+                            : '快速入口 Ctrl+Alt+Space',
+                        icon: LucideIcons.keyboard,
+                        onTap: _quickCapture,
+                      ),
+                      const SizedBox(width: 14),
+                      TopBarButton(
+                        keyName: 'openJudge',
+                        label: items == null ? '开始判断' : '开始判断 ${items.length}',
+                        icon: judgeEnabled ? LucideIcons.circleCheck : null,
+                        style: TopBarButtonStyle.primary,
+                        onTap: judgeEnabled ? _startJudge : null,
+                      ),
+                    ],
+                  );
+                },
               ),
               const SizedBox(height: 42),
               if (_loadError != null)

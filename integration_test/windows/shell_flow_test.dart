@@ -1,18 +1,18 @@
-﻿// Windows 桌面端壳层取证（shell_flow_test 首次落地，Q1 侧栏「沉淀」分区改版；
-// Q4 追加分区折叠与 5 行上限）。
+// Windows 桌面端壳层取证（shell_flow_test 首次落地，Q1 侧栏「沉淀」分区改版）。
 // 覆盖判据：UI-SHELL-2（侧栏结构与底部两行）、UI-SHELL-3（一级项高 38 节距 42）、
 // UI-SHELL-4（折叠态：分区隐藏、五项图标块、Tooltip）、UI-SHELL-5（高亮随路由）、
 // UI-SHELL-10（12 路由；一级项清栈，沉淀五项与设置 push/back）、UI-SHELL-13（侧栏文案）、
 // AC-BOX-1（沉淀分区前四项计数与页面条数一致）、
 // UI-SHELL-6 路由切换收起段（Q5：侧栏导航、清单视图与标签入口、页内页面进入与返回）、
 // UI-SHELL-18 + UI-FLT-2 + UI-FLT-3（分区折叠、内容区 5 行上限、「等待中」固定在
-// 滚动区外、标签组单独折叠；状态不跨重启）、
+// 滚动区外、标签组单独折叠；状态不跨重启；Q4，2026-12-08 落地）、
 // UI-SHELL-9（Q7：同步状态按钮：绿点 +「仅本地」、悬停手型、点击无动作）。
-// 详情面板其余段（默认宽与文字键关闭、拖宽，Q8/Q10）不在本文件，随对应工作包落地。
+// UI-SHELL-6 拖宽段与 UI-SHELL-16/17 内容排列 / 底部操作区（Q8，2026-12-08 落地）。
+// 详情面板文字键「关闭」与按钮变体（Q10）不在本文件，随对应工作包落地。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
-// 注意：第 7、8 条测试（UI-SHELL-18 两条）按文件顺序共享隔离库（第 7 条造
-// 8 标签 + 8 清单视图），单独跑第 8 条会因缺前置数据失败；末条 UI-SHELL-9
-// 不依赖前置数据。
+// 注意：「UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠…」与「…内容区上限…」两条按
+// 文件顺序共享隔离库（前一条造 8 标签 + 8 清单视图），单独跑后一条会因缺前置数据失败；
+// 其余测试不依赖前置数据。
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -597,7 +597,6 @@ void main() {
     );
     await shot(tester, 'shell-06-detail-closes-inpage');
   });
-
   /// 在设置页（已进入）造一个标签 / 组 / 子标签（用户路径，
   /// 地图 tags.md「新建组、子标签、独立标签」）。调用方保持在设置页内连续调用，
   /// 不要每次重新进设置（push 会叠栈，settingsScroll 会出现多份）。
@@ -647,6 +646,210 @@ void main() {
     await settle(tester);
     await settle(tester);
   }
+
+
+  testWidgets('UI-SHELL-6：详情面板宽度可调：拖左缘加宽、上限 600、最小 240，收起再开保持', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    Future<void> openDetail() async {
+      await tapAndWait(tester, inList('inboxList', '给妈妈挑生日礼物'));
+      await tester.pump(const Duration(milliseconds: 250));
+      expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    }
+
+    /// 从面板左缘把手水平拖 [dx]（负值向右），返回拖后面板宽。
+    Future<double> dragLeftEdge(double dx) async {
+      final handle = tester.getCenter(
+        find.byKey(const Key('detail-panel-resize')),
+      );
+      final g = await tester.startGesture(handle);
+      await g.moveTo(handle - Offset(dx, 0));
+      await tester.pump(const Duration(milliseconds: 250));
+      await g.up();
+      await tester.pump(const Duration(milliseconds: 250));
+      return tester.getRect(find.byKey(const Key('detail-panel'))).width;
+    }
+
+    await openDetail();
+    expect(
+      tester.getRect(find.byKey(const Key('detail-panel'))).width,
+      AppTokens.detailPanelWidth,
+      reason: 'UI-SHELL-6 默认宽 240',
+    );
+
+    // 向左拖 160：240 → 400。
+    expect(await dragLeftEdge(160), 400, reason: '拖左缘 160 后宽 400');
+    // 拖动结果落 local_meta（跨重启记忆的载体）。
+    final db = await openDb();
+    expect(await db.metaGet('detailPanelWidth'), '400', reason: '宽度写入 local_meta');
+    await db.close();
+
+    // 再向左拖 500：停在 600。
+    expect(
+      await dragLeftEdge(500),
+      AppTokens.detailPanelMaxWidth,
+      reason: 'UI-SHELL-6 上限 600',
+    );
+
+    // 收起再点开同一条：保持 600。
+    await refocusShell(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('detail-panel')), findsNothing);
+    await openDetail();
+    expect(
+      tester.getRect(find.byKey(const Key('detail-panel'))).width,
+      AppTokens.detailPanelMaxWidth,
+      reason: '收起再开保持拖后的宽度',
+    );
+
+    // 向右拖 500：最小停在 240。
+    expect(
+      await dragLeftEdge(-500),
+      AppTokens.detailPanelWidth,
+      reason: 'UI-SHELL-6 最小 240',
+    );
+    await shot(tester, 'shell-07-detail-resize');
+  });
+
+  testWidgets('UI-SHELL-16 + UI-SHELL-17：操作区固定面板底部，属性区底对齐紧贴操作区，描述占满剩余高度，超高时上段内滚动', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 行动条目：有属性行（循环 / 项目）与标签区。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+    final actionId = await actionIdOf('回复张老师关于家长会的事');
+    await tapAndWait(tester, find.byKey(Key('task-row-$actionId')));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final panel = tester.getRect(find.byKey(const Key('detail-panel')));
+    final delRect = tester.getRect(find.byKey(const Key('detailDelete')));
+    expect(
+      delRect.bottom,
+      closeTo(panel.bottom - AppTokens.space4, 0.5),
+      reason: 'UI-SHELL-16 操作区贴面板底部（面板下内边距 16）',
+    );
+
+    final tagsRect = tester.getRect(find.byKey(const Key('detailTags')));
+    // 操作区顶部取操作按钮的 Wrap（面板内树序最后一个 Wrap：徽标、标签徽标之后）；
+    // detailDelete 在 Wrap 里可能换行，它到属性区的距离随换行变化。
+    final actionAreaTop = tester
+        .getTopLeft(
+          find
+              .descendant(
+                of: find.byKey(const Key('detail-panel')),
+                matching: find.byType(Wrap),
+              )
+              .last,
+        )
+        .dy;
+    expect(
+      actionAreaTop - tagsRect.bottom,
+      allOf(greaterThanOrEqualTo(0), lessThan(60)),
+      reason:
+          'UI-SHELL-17 属性区底对齐紧贴操作区；中间只有固定间距：分隔线（默认上下 margin 16+线厚 1）+ 12',
+    );
+
+    // 上段滚动区底 = 属性区顶：描述占满上下两段之间的剩余高度。
+    final topRect = tester.getRect(
+      find
+          .descendant(
+            of: find.byKey(const Key('detail-panel')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    // 最靠上的字段行文本（有哪些行随条目字段而定：日程 / 循环 / 估时 / 项目）。
+    final fieldTops = ['日程：', '循环：', '估时：', '项目：']
+        .map(
+          (t) => find.descendant(
+            of: find.byKey(const Key('detail-panel')),
+            matching: find.text(t),
+          ),
+        )
+        .where((f) => f.evaluate().isNotEmpty)
+        .map((f) => tester.getTopLeft(f.first).dy)
+        .toList()
+      ..sort();
+    expect(fieldTops, isNotEmpty, reason: '属性区至少有一行字段');
+    expect(
+      topRect.bottom,
+      closeTo(fieldTops.first, 0.5),
+      reason: 'UI-SHELL-17 描述占满剩余高度，属性区从上段底开始',
+    );
+    final titleTop = tester
+        .getTopLeft(
+          find.descendant(
+            of: find.byKey(const Key('detail-panel')),
+            matching: find.text('回复张老师关于家长会的事'),
+          ),
+        )
+        .dy;
+    expect(titleTop, greaterThan(panel.top), reason: '标题在上段');
+    expect(
+      titleTop,
+      lessThan(topRect.top + 48),
+      reason: '标题在上段顶部（徽标行之下）',
+    );
+    await shot(tester, 'shell-08-detail-layout-short');
+
+    // 描述超高时上段内滚动、操作区不动。前置：收集页录入一条长描述收件（用户路径）。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-2')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('expandCapture')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('titleField')), '长描述条目');
+    await tester.enterText(
+      find.byKey(const Key('noteField')),
+      '详细描述内容。' * 240,
+    );
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('submitCapture')));
+    await waitFor(
+      tester,
+      find.byKey(const Key('capturePanelCollapsed')),
+      reason: 'AC-COL-5 提交即收起',
+    );
+    await tapAndWait(tester, inList('inboxList', '长描述条目'));
+    await tester.pump(const Duration(milliseconds: 250));
+
+    final panel2 = tester.getRect(find.byKey(const Key('detail-panel')));
+    final del2 = tester.getRect(find.byKey(const Key('detailDelete')));
+    expect(
+      del2.bottom,
+      closeTo(panel2.bottom - AppTokens.space4, 0.5),
+      reason: 'UI-SHELL-16 长描述下操作区仍贴面板底部',
+    );
+
+    final scrollable = find
+        .descendant(
+          of: find.byKey(const Key('detail-panel')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final panelNote = find.descendant(
+      of: find.byKey(const Key('detail-panel')),
+      matching: find.textContaining('详细描述内容。'),
+    );
+    final noteBefore = tester.getTopLeft(panelNote).dy;
+    await tester.drag(scrollable, const Offset(0, -300));
+    await tester.pump(const Duration(milliseconds: 250));
+    final noteAfter = tester.getTopLeft(panelNote).dy;
+    expect(noteAfter, lessThan(noteBefore), reason: 'UI-SHELL-17 上段内滚动（描述滚出视口顶部）');
+    final delAfter = tester.getRect(find.byKey(const Key('detailDelete')));
+    expect(
+      delAfter,
+      del2,
+      reason: 'UI-SHELL-16 操作区固定在面板底部，不随内容滚动',
+    );
+    await shot(tester, 'shell-09-detail-layout-scroll');
+  });
+
   testWidgets('UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠：点分区标题收起只剩标题、下方分区上移，再点恢复，重启后恢复展开', (
     tester,
   ) async {

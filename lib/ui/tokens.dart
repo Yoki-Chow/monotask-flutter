@@ -70,6 +70,8 @@ abstract final class AppTokens {
   /// 详情侧栏宽：行动-已选中 页列表右缘 1182，详情文字起点 1272，
   /// 右缘 1448；按 32 内边距反推面板宽 240。13-交互状态写 192，取页面稿。
   static const double detailPanelWidth = 240;
+  /// 详情面板拖宽上限（shell.md UI-SHELL-6：240 到 600）。
+  static const double detailPanelMaxWidth = 600;
   static const double detailPanelGap = 32;
   /// 批量面板宽 118（13-交互状态）。
   static const double batchPanelWidth = 118;
