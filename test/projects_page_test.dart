@@ -201,6 +201,10 @@ void main() {
     await go(tester, '项目');
     expect(find.text('季度税务申报'), findsOneWidget);
 
+    // UI-PRJ-2 / UI-FLT-1：项目页标签筛选是行动页同款下拉，先点开面板再选项。
+    await tester.tap(find.byKey(const Key('tab-projTagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
     await tester.tap(find.byKey(Key('projTagFilter-${tag.id}')));
     await settle(tester);
     expect(find.text('装修书房'), findsWidgets);
@@ -212,8 +216,10 @@ void main() {
       findsNothing,
       reason: '筛选后未打标签的项目不再列出',
     );
+    expect(find.text('标签 ×1'), findsOneWidget, reason: '筛选中下拉 tab 显「标签 ×1」');
 
-    await tester.tap(find.byKey(const Key('projTagFilter-all')));
+    // 「全部」清除：直接点「全部」tab（面板已收起）。
+    await tester.tap(find.byKey(const Key('tab-projTagFilter-all')));
     await settle(tester);
     expect(find.text('季度税务申报'), findsOneWidget);
     await closeDb(tester);

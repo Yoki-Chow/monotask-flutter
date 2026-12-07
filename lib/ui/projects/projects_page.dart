@@ -194,18 +194,21 @@ class _ProjectsPageState extends State<ProjectsPage> {
             ],
           ),
           const SizedBox(height: AppTokens.space3),
-          // 筛选行（projects.md 判据 5）：页稿留白区放标签筛选，入口同行动页；
-          // 右端「显示已完成」开关（UI-FLT-5，UI-PRJ-2）。
+          // 筛选行（UI-PRJ-2 / UI-FLT-1）：标签筛选与行动页共用同一下拉控件
+          // （TagFilterDropdown，前缀 projTagFilter，不用 chip 行）；右端
+          // 「显示已完成」开关（UI-FLT-5）。
           Padding(
             padding: const EdgeInsets.only(bottom: AppTokens.space3),
             child: Row(
               children: [
-                Expanded(child: TagFilterRow(
-                  db: widget.db,
-                  keyPrefix: 'projTagFilter',
-                  selectedTagID: _tagFilterID,
-                  onPick: _pickTag,
-                )),
+                Expanded(
+                  child: TagFilterDropdown(
+                    db: widget.db,
+                    keyPrefix: 'projTagFilter',
+                    selectedTagID: _tagFilterID,
+                    onPick: _pickTag,
+                  ),
+                ),
                 const SizedBox(width: AppTokens.space3),
                 _showCompletedToggle(theme),
               ],

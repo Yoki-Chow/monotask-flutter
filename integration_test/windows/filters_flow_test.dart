@@ -3,8 +3,8 @@
 // archived 都进组且按完成时间倒序）、AC-FLT-6（开关与项目子行动列表联动）、
 // AC-FLT-7 / UX-FLT-7 / UI-FLT-5（开关跨重启记忆、行动与项目读同一个值、轨道 38x22）、
 // UX-FLT-5 / UI-FLT-7 / UI-FLT-2 / UI-SHELL-2（侧栏「清单视图」分区常显内置「等待中」）、
-// AC-FLT-2 / UX-FLT-4（清单视图保存范围，切走再切回恢复）、AC-FLT-4（清空等待后内置项计数 0）。
-// 其余筛选判据（标签筛选）的配方见地图 features/filters.md，尚未落地。
+// AC-FLT-2 / UX-FLT-4（清单视图保存范围，切走再切回恢复）、AC-FLT-4（清空等待后内置项计数 0）、
+// UI-FLT-1 / UI-PRJ-2（标签下拉面板选中项高亮，项目页与行动页共用同款下拉控件）。
 // 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module filters
 import 'dart:convert';
 
@@ -89,6 +89,24 @@ void main() {
     await settle(tester);
     await tapAndWait(tester, find.byKey(const Key('choice-archiveMode-manual')));
     await settle(tester);
+  }
+
+  /// 经设置页「标签管理」造一个标签（用户路径），返回 tagId。
+  Future<String> createTagViaSettings(WidgetTester tester, String name) async {
+    await tapAndWait(tester, find.byKey(const Key('nav-item-4')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('settings-category-tags')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('newTag')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('promptInput')), name);
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('promptConfirm')));
+    await settle(tester);
+    final db = await openDb();
+    final id = (await db.allTags()).firstWhere((t) => t.name == name).id;
+    await db.close();
+    return id;
   }
 
   testWidgets('UX-FLT-5 + UI-FLT-7 + UI-FLT-2 + UI-SHELL-2：侧栏「清单视图」分区常显内置「等待中」，无保存视图时只有它，点击切到等待中范围且页面标题仍「行动」', (
@@ -397,5 +415,79 @@ void main() {
       findsNothing,
     );
     await shot(tester, 'filters-07-waiting-empty-count-0');
+  });
+
+  testWidgets('UI-FLT-1 + UI-PRJ-2：下拉面板选中项高亮为次级样式，项目页与行动页共用同款下拉控件', (
+    tester,
+  ) async {
+    await launchApp(tester);
+
+    // 前置：设置页造标签「在家中」，挂到项目「换新笔记本电脑」。
+    final tagId = await createTagViaSettings(tester, '在家中');
+    await tapAndWait(tester, find.byKey(const Key('nav-item-1')));
+    await settle(tester);
+    final laptopId = await idOf('换新笔记本电脑', Kind.project);
+    await tapAndWait(tester, find.byKey(Key('project-row-$laptopId')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('detailTagsEdit')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(Key('tagOption-$tagId')));
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('tagPickerConfirm')));
+    await settle(tester);
+
+    // 项目页筛选行：与行动页同款下拉（tab-projTagFilter + projTagFilterMenu）。
+    expect(find.byKey(const Key('tab-projTagFilter')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('tab-projTagFilter')));
+    await settle(tester);
+    expect(find.byKey(const Key('projTagFilterMenu')), findsOneWidget);
+    // 选中项高亮：未选时行是 ghost，点选后面板里该行变次级样式。
+    expect(
+      tester
+          .widget<ShadButton>(find.byKey(Key('projTagFilter-$tagId')))
+          .variant,
+      ShadButtonVariant.ghost,
+      reason: 'UI-FLT-1 未选中行为 ghost',
+    );
+    await tapAndWait(tester, find.byKey(Key('projTagFilter-$tagId')));
+    await settle(tester);
+    expect(find.text('标签 ×1'), findsOneWidget);
+    expect(
+      inList('projectList', '换新笔记本电脑'),
+      findsOneWidget,
+      reason: '按标签筛选命中挂标签的项目',
+    );
+    await tapAndWait(tester, find.byKey(const Key('tab-projTagFilter')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ShadButton>(find.byKey(Key('projTagFilter-$tagId')))
+          .variant,
+      ShadButtonVariant.secondary,
+      reason: 'UI-FLT-1 面板选中项高亮（次级样式）',
+    );
+    await shot(tester, 'filters-08-proj-dropdown-selected');
+    await tapAndWait(tester, find.byKey(const Key('tab-projTagFilter-all')));
+    await settle(tester);
+
+    // 行动页：同一控件（tagFilterMenu），选中项同样高亮。
+    await tapAndWait(tester, find.byKey(const Key('nav-item-0')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('tab-tagFilter')));
+    await settle(tester);
+    expect(find.byKey(const Key('tagFilterMenu')), findsOneWidget);
+    await tapAndWait(tester, find.byKey(Key('tagFilter-$tagId')));
+    await settle(tester);
+    expect(find.text('标签 ×1'), findsOneWidget);
+    await tapAndWait(tester, find.byKey(const Key('tab-tagFilter')));
+    await settle(tester);
+    expect(
+      tester
+          .widget<ShadButton>(find.byKey(Key('tagFilter-$tagId')))
+          .variant,
+      ShadButtonVariant.secondary,
+      reason: 'UI-FLT-1 行动页面板选中项高亮',
+    );
+    await shot(tester, 'filters-09-actions-dropdown-selected');
   });
 }

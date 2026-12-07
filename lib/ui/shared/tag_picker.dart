@@ -2,9 +2,166 @@ import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
 import '../../db/app_database.dart';
+import 'controls.dart';
+import '../tokens.dart';
 
-/// 标签筛选条：全部 + 各标签（全路径记法），供行动 / 项目列表复用（tags.md filtering）。
-/// onPick 传 tagID（null = 全部）；组展开（组 ∪ 子标签）由调用方经 TagService 解析。
+/// #组/标签 展示记法：组内子标签拼父名，未分组与孤儿只写名（tags.md）。
+String tagDisplayPath(Tag tag, Map<String, Tag> byId) {
+  final parent = tag.parentID == null ? null : byId[tag.parentID!];
+  if (parent == null) return '#${tag.name}';
+  return '#${parent.name}/${tag.name}';
+}
+
+/// 标签筛选下拉（UI-FLT-1）：「全部」tab +「标签」tab（筛选中「标签 ×1」）+
+/// popover 面板（宽 240，两级分组：组 `#名` 加粗、子标签缩进，空时「暂无标签」；
+/// 选中项高亮为次级样式）。行动页（前缀 tagFilter）与项目页（前缀 projTagFilter）
+/// 共用同一控件，不用 chip 行（UI-PRJ-2）。
+class TagFilterDropdown extends StatefulWidget {
+  final AppDatabase db;
+  final String? selectedTagID;
+  final String keyPrefix;
+  final void Function(String? tagID) onPick;
+
+  const TagFilterDropdown({
+    super.key,
+    required this.db,
+    required this.selectedTagID,
+    required this.keyPrefix,
+    required this.onPick,
+  });
+
+  @override
+  State<TagFilterDropdown> createState() => _TagFilterDropdownState();
+}
+
+class _TagFilterDropdownState extends State<TagFilterDropdown> {
+  final _menu = ShadPopoverController();
+
+  @override
+  void dispose() {
+    _menu.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final filtered = widget.selectedTagID != null;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        StatusTab(
+          label: '全部',
+          selected: !filtered,
+          keyName: '${widget.keyPrefix}-all',
+          onTap: () => widget.onPick(null),
+        ),
+        const SizedBox(width: AppTokens.space2),
+        ShadPopover(
+          controller: _menu,
+          popover: (_) => _menuPanel(),
+          child: StatusTab(
+            label: filtered ? '标签 ×1' : '标签',
+            selected: filtered,
+            dropdown: true,
+            icon: LucideIcons.tag,
+            keyName: widget.keyPrefix,
+            onTap: _menu.toggle,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 下拉面板（两级分组随 watchTags 展开；无设计稿，沿用 popover 默认样式）。
+  Widget _menuPanel() {
+    final theme = ShadTheme.of(context);
+    return SizedBox(
+      key: Key('${widget.keyPrefix}Menu'),
+      width: 240,
+      child: StreamBuilder<List<Tag>>(
+        stream: widget.db.watchTags(),
+        builder: (context, snapshot) {
+          final tags = snapshot.data ?? const <Tag>[];
+          if (tags.isEmpty) {
+            return Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppTokens.space3,
+                vertical: AppTokens.space2,
+              ),
+              child: Text('暂无标签', style: theme.textTheme.muted),
+            );
+          }
+          final children = tags.where((t) => t.parentID != null).toList();
+          final rows = <Widget>[];
+          for (final root in tags.where((t) => t.parentID == null)) {
+            rows.add(_tagOption(root, label: '#${root.name}', bold: true));
+            if (root.isGroup) {
+              for (final child in children) {
+                if (child.parentID == root.id) {
+                  rows.add(_tagOption(child, label: child.name, indent: true));
+                }
+              }
+            }
+          }
+          return Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: rows,
+          );
+        },
+      ),
+    );
+  }
+
+  /// 面板行：选中项高亮为次级样式（UI-FLT-1），未选为 ghost；点选后收起面板
+  ///（与旧行为一致，浮层 barrier 会吞掉下一次 tab 点击）。
+  Widget _tagOption(
+    Tag tag, {
+    required String label,
+    bool bold = false,
+    bool indent = false,
+  }) {
+    final theme = ShadTheme.of(context);
+    final selected = widget.selectedTagID == tag.id;
+    final child = Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: theme.textTheme.small.copyWith(
+        fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
+      ),
+    );
+    if (selected) {
+      return ShadButton.secondary(
+        key: Key('${widget.keyPrefix}-${tag.id}'),
+        height: 28,
+        expands: true,
+        mainAxisAlignment: MainAxisAlignment.start,
+        padding: EdgeInsets.only(left: indent ? 28 : AppTokens.space3),
+        onPressed: () {
+          _menu.hide();
+          widget.onPick(null);
+        },
+        child: child,
+      );
+    }
+    return ShadButton.ghost(
+      key: Key('${widget.keyPrefix}-${tag.id}'),
+      height: 28,
+      expands: true,
+      mainAxisAlignment: MainAxisAlignment.start,
+      padding: EdgeInsets.only(left: indent ? 28 : AppTokens.space3),
+      onPressed: () {
+        _menu.hide();
+        widget.onPick(tag.id);
+      },
+      child: child,
+    );
+  }
+}
+
+/// 标签筛选条（旧 chip 行）：全部 + 各标签（全路径记法）。项目页已改用
+/// [TagFilterDropdown]（UI-PRJ-2），搜索页仍用 chip 行（searchTagFilter）。
 class TagFilterRow extends StatelessWidget {
   final AppDatabase db;
   final String? selectedTagID;
@@ -73,13 +230,6 @@ class TagFilterRow extends StatelessWidget {
             child: Text(label),
           );
   }
-}
-
-/// #组/标签 展示记法：组内子标签拼父名，未分组与孤儿只写名（tags.md）。
-String tagDisplayPath(Tag tag, Map<String, Tag> byId) {
-  final parent = tag.parentID == null ? null : byId[tag.parentID!];
-  if (parent == null) return '#${tag.name}';
-  return '#${parent.name}/${tag.name}';
 }
 
 /// 标签选择弹窗：模糊搜索 + 多选（tags.md 判断卡片 / 编辑页共用）。

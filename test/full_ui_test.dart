@@ -687,6 +687,10 @@ void main() {
     expect(find.text('装修项目'), findsWidgets, reason: '列表行 + 详情卡标题（首项目默认选中）');
     expect(find.text('生活项目'), findsWidgets);
 
+    // UI-PRJ-2 / UI-FLT-1：项目页标签筛选与行动页同款下拉（P12-3 起）。
+    await tester.tap(find.byKey(const Key('tab-projTagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
     await tester.tap(find.byKey(Key('projTagFilter-${work.id}')));
     await settle(tester);
     expect(find.text('装修项目'), findsWidgets, reason: '挂 #工作 的项目命中');

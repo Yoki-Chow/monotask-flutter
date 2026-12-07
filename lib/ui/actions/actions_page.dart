@@ -135,7 +135,6 @@ class _ActionsPageState extends State<ActionsPage> {
   int _actionsCount = 0;
 
   PageHotkeys? _hotkeys;
-  final _tagMenu = ShadPopoverController();
 
   @override
   void initState() {
@@ -193,7 +192,6 @@ class _ActionsPageState extends State<ActionsPage> {
     for (final sub in _subs) {
       sub.cancel();
     }
-    _tagMenu.dispose();
     // 提交点之三「离开行动列表」：把撤销窗口里未提交的完成落库（actions.md）。
     // dispose 后不能再 setState，写库失败也无法弹 toast，fire-and-forget。
     _flushPendingToCommitPoint();
@@ -327,7 +325,6 @@ class _ActionsPageState extends State<ActionsPage> {
 
   /// 页内下拉选标签：经壳层路由落 arg，侧栏高亮随之同步；无壳层（golden）直接应用。
   void _pickTag(String? id) {
-    _tagMenu.hide();
     final arg = id == null ? null : TagFilterArg(id);
     final router = ShellScope.maybeOf(context)?.router;
     if (router != null) {
@@ -845,27 +842,15 @@ class _ActionsPageState extends State<ActionsPage> {
   Widget _filterRow() {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
-    final filtered = _tagFilterID != null;
     return Row(
       children: [
-        StatusTab(
-          label: '全部',
-          selected: !filtered,
-          keyName: 'tagFilter-all',
-          onTap: () => _pickTag(null),
-        ),
-        const SizedBox(width: AppTokens.space2),
-        ShadPopover(
-          controller: _tagMenu,
-          popover: (_) => _tagMenuPanel(),
-          child: StatusTab(
-            label: filtered ? '标签 ×1' : '标签',
-            selected: filtered,
-            dropdown: true,
-            icon: LucideIcons.tag,
-            keyName: 'tagFilter',
-            onTap: _tagMenu.toggle,
-          ),
+        // 标签筛选下拉（UI-FLT-1）：与项目页共用同一控件（TagFilterDropdown），
+        // 面板选中项高亮；选中经壳层路由落 arg。
+        TagFilterDropdown(
+          db: widget.db,
+          keyPrefix: 'tagFilter',
+          selectedTagID: _tagFilterID,
+          onPick: _pickTag,
         ),
         const SizedBox(width: AppTokens.space2),
         OutlineAction(
@@ -910,72 +895,6 @@ class _ActionsPageState extends State<ActionsPage> {
         const Spacer(),
         _collapseButton(),
       ],
-    );
-  }
-
-  /// 标签下拉（两级分组随 watchTags 展开；无设计稿，沿用 popover 默认样式）。
-  Widget _tagMenuPanel() {
-    final theme = ShadTheme.of(context);
-    return SizedBox(
-      key: const Key('tagFilterMenu'),
-      width: 240,
-      child: StreamBuilder<List<Tag>>(
-        stream: widget.db.watchTags(),
-        builder: (context, snapshot) {
-          final tags = snapshot.data ?? const <Tag>[];
-          if (tags.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTokens.space3,
-                vertical: AppTokens.space2,
-              ),
-              child: Text('暂无标签', style: theme.textTheme.muted),
-            );
-          }
-          final children = tags.where((t) => t.parentID != null).toList();
-          final rows = <Widget>[];
-          for (final root in tags.where((t) => t.parentID == null)) {
-            rows.add(_tagOption(root, label: '#${root.name}', bold: true));
-            if (root.isGroup) {
-              for (final child in children) {
-                if (child.parentID == root.id) {
-                  rows.add(_tagOption(child, label: child.name, indent: true));
-                }
-              }
-            }
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: rows,
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _tagOption(
-    Tag tag, {
-    required String label,
-    bool bold = false,
-    bool indent = false,
-  }) {
-    final theme = ShadTheme.of(context);
-    return ShadButton.ghost(
-      key: Key('tagFilter-${tag.id}'),
-      height: 28,
-      expands: true,
-      mainAxisAlignment: MainAxisAlignment.start,
-      padding: EdgeInsets.only(left: indent ? 28 : AppTokens.space3),
-      onPressed: () => _pickTag(tag.id),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.small.copyWith(
-          fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
-        ),
-      ),
     );
   }
 
