@@ -383,6 +383,19 @@ class _ActionsPageState extends State<ActionsPage> {
     return true;
   }
 
+  /// 全选当前列表的未完成条目（选择条「全选」与 Ctrl+A 同语义，UX-ACT-9）。
+  /// 选择集只含未完成：_items 是活跃流，已完成条目不在其中（AC-ACT-10）。
+  void _selectAllActive() {
+    setState(() {
+      _selected.addAll(_items?.map((i) => i.id) ?? const <String>[]);
+    });
+  }
+
+  /// 选择条「取消全选」：清空选中集，多选状态保持（UI-ACT-2）。
+  void _clearSelection() {
+    setState(_selected.clear);
+  }
+
   /// Ctrl+A：未在多选时先进入（按钮与 Ctrl+A 进入语义相同，进入即全选，UX-ACT-9），
   /// 然后确保全选当前列表。
   void _handleSelectAll() {
@@ -390,9 +403,7 @@ class _ActionsPageState extends State<ActionsPage> {
       _enterMultiSelect();
       if (!mounted) return;
     }
-    setState(() {
-      _selected.addAll(_items?.map((i) => i.id) ?? const <String>[]);
-    });
+    _selectAllActive();
   }
 
   /// 批量操作：逐条执行，失败弹 toast（可重试同一批）；结束后退出多选。
@@ -868,8 +879,8 @@ class _ActionsPageState extends State<ActionsPage> {
     );
   }
 
-  /// 多选条（01-行动-多选模式 332,244：accent 软底，「已选择 N 项」accent 600 +
-  /// 「Ctrl+A 全选 · Esc 退出多选」textSub）。
+  /// 多选条（UI-ACT-2）：accent 软底，「已选择 N 项」（accent 600，只数未完成）
+  /// + 文字键「全选」「取消全选」「退出多选」；Ctrl+A 全选、Esc 退出多选仍可用。
   Widget _selectionBar(ShellLayout layout) {
     final theme = ShadTheme.of(context);
     final colors = theme.colorScheme;
@@ -898,13 +909,12 @@ class _ActionsPageState extends State<ActionsPage> {
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: AppTokens.space6),
-                  Text(
-                    'Ctrl+A 全选 · Esc 退出多选',
-                    style: theme.textTheme.custom['caption']!.copyWith(
-                      color: colors.mutedForeground,
-                    ),
-                  ),
+                  const Spacer(),
+                  _selectionKey('全选', 'selection-all', _selectAllActive),
+                  const SizedBox(width: AppTokens.space2),
+                  _selectionKey('取消全选', 'selection-none', _clearSelection),
+                  const SizedBox(width: AppTokens.space3),
+                  _selectionKey('退出多选', 'selection-exit', _exitMultiSelect),
                 ],
               ),
             ),
@@ -915,6 +925,18 @@ class _ActionsPageState extends State<ActionsPage> {
           ],
         ],
       ),
+    );
+  }
+
+  /// 选择条文字键（UI-ACT-2）：ghost 无边框，caption 字。
+  Widget _selectionKey(String label, String keyName, VoidCallback onTap) {
+    final theme = ShadTheme.of(context);
+    return ShadButton.ghost(
+      key: Key(keyName),
+      height: 26,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      onPressed: onTap,
+      child: Text(label, style: theme.textTheme.custom['caption']),
     );
   }
 
@@ -1232,6 +1254,10 @@ class _ActionsPageState extends State<ActionsPage> {
     final id = item.id;
     final optimistic = _pending.containsKey(id);
     final done = completed || optimistic;
+    // 已完成条目不参与多选（UX-ACT-9 / UI-ACT-5 / AC-ACT-10）：行首不变方框，
+    // 点行 / 点行首不切换选中，批量操作不作用于它们。乐观完成行尚未写库
+    //（status 仍 active），多选里保持可选（AC-ACT-9 多选保持）。
+    final selectable = item.status == Status.active;
     // 完成圈：多选禁用；窗口内乐观行点圈 = 撤销丢弃（_complete 先查 pending）；
     // 开启档「已完成」组行点圈 = 补偿撤销（不限时）；其余完成态行禁点。
     final VoidCallback? onComplete;
@@ -1254,13 +1280,13 @@ class _ActionsPageState extends State<ActionsPage> {
       dimmed: dimmed,
       completed: done,
       selected: _multiSelect && _selected.contains(id),
-      selectionMode: _multiSelect,
+      selectionMode: _multiSelect && selectable,
       checked: _selected.contains(id),
       // UI-ACT-6：撤销窗口内完成圈可访问名称「撤销完成」；开启档完成态
       // 常驻、撤销不限时，语义同样是「撤销完成」。
       leadingLabel: optimistic || settled ? '撤销完成' : '完成',
       onTap: _multiSelect
-          ? () => _toggleSelect(id)
+          ? (selectable ? () => _toggleSelect(id) : null)
           : () => widget.onOpenDetail(id),
       onComplete: onComplete,
       onChecked: (_) => _toggleSelect(id),

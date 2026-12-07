@@ -551,7 +551,7 @@ void main() {
     expect(find.byKey(const Key('outline-action-multi')), findsOneWidget, reason: '再点恢复筛选行');
   });
 
-  testWidgets('UX-ACT-9 + UI-ACT-2 + UI-ACT-7：点「多选」进入即全选当前列表，点行切换选中，Esc 退出', (
+  testWidgets('UX-ACT-9 + UI-ACT-2 + UI-ACT-7：点「多选」进入即全选当前列表，点行切换选中，全选 / 取消全选 / 退出多选文字键生效，Ctrl+A 与 Esc 照旧', (
     tester,
   ) async {
     await launchApp(tester);
@@ -572,17 +572,59 @@ void main() {
       greaterThanOrEqualTo(tester.getRect(find.byKey(const Key('page-header'))).bottom),
       reason: 'UI-ACT-2 选择条在页头下方',
     );
+    // 三个文字键（UI-ACT-2）：「全选」「取消全选」「退出多选」。
+    for (final entry in {
+      'selection-all': '全选',
+      'selection-none': '取消全选',
+      'selection-exit': '退出多选',
+    }.entries) {
+      final key = find.byKey(Key(entry.key));
+      expect(key, findsOneWidget, reason: 'UI-ACT-2 选择条文字键「${entry.value}」');
+      expect(
+        find.descendant(of: key, matching: find.text(entry.value)),
+        findsOneWidget,
+      );
+    }
 
     final id = await idOf('列出候选机型与评测', Kind.action);
     await ensureRowVisible(tester, id);
     await tapAndWait(tester, find.byKey(Key('task-row-$id')));
     await settle(tester);
-    expect(
-      tester.widget<Text>(find.byKey(const Key('selection-count'))).data,
-      '已选择 6 项',
-      reason: '点行切换选中',
-    );
+    String count() =>
+        tester.widget<Text>(find.byKey(const Key('selection-count'))).data!;
+    expect(count(), '已选择 6 项', reason: '点行切换选中');
 
+    // 「全选」：回到全选未完成条目（UX-ACT-9）。
+    await tapAndWait(tester, find.byKey(const Key('selection-all')));
+    await settle(tester);
+    expect(count(), '已选择 7 项', reason: '全选不改变未完成条目数');
+    // 「取消全选」：选中集清空，批量五操作全部禁用（UI-ACT-7）。
+    await tapAndWait(tester, find.byKey(const Key('selection-none')));
+    await settle(tester);
+    expect(count(), '已选择 0 项', reason: '取消全选');
+    for (final key in ['complete', 'move', 'schedule', 'tags', 'delete']) {
+      expect(
+        tester.widget<ShadButton>(find.byKey(Key('batch-$key'))).onPressed,
+        isNull,
+        reason: '未选中时「$key」禁用',
+      );
+    }
+    await tapAndWait(tester, find.byKey(const Key('selection-all')));
+    await settle(tester);
+    expect(count(), '已选择 7 项', reason: '再点全选恢复');
+    // 「退出多选」：选择条消失，页面仍在行动路由（UI-ACT-2）。
+    await tapAndWait(tester, find.byKey(const Key('selection-exit')));
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsNothing, reason: '退出多选');
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+
+    // Ctrl+A（未在多选时）同样进入并全选未完成条目（UI-ACT-2 快捷键照旧）。
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyA);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget);
+    expect(count(), '已选择 7 项', reason: 'Ctrl+A 进入并全选未完成条目');
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
     expect(find.byKey(const Key('selection-bar')), findsNothing, reason: 'Esc 退出多选');
@@ -660,7 +702,8 @@ void main() {
     await tester.pump();
     await tapAndWait(tester, find.byKey(const Key('newAction-confirm')));
     await settle(tester);
-    expect(inList('actionList', title), findsOneWidget, reason: '新行动落「以后」组');
+    // 写库偶发超过 300ms（地图 Gotchas），可见终态用有界等待。
+    await waitFor(tester, inList('actionList', title), reason: '新行动落「以后」组');
   }
 
   /// 当前库里的活跃行动 id 集（多选里反选目标行用）。
@@ -1267,5 +1310,117 @@ void main() {
     final flagAfter = await db1.metaGet('showCompleted');
     await db1.close();
     expect(flagAfter, '0', reason: '测试收尾关闭开关');
+  });
+
+  testWidgets('AC-ACT-10 + UX-ACT-9 + UI-ACT-5：显示已完成开启时进入多选不选中「已完成」组的行，该行不变方框不可勾选，批量标记完成不改其状态', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 开「显示已完成」（上一条测试已关掉），造一条并完成它：开启档跳过撤销窗口
+    // 立即写库，条目归入底部「已完成」组（AC-ACT-7 已单独取证）。
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    await tapAndWait(tester, find.byKey(const Key('newAction')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('newAction-input')), '多选已完成组条目');
+    await tester.pump();
+    await tapAndWait(tester, find.byKey(const Key('newAction-confirm')));
+    await settle(tester);
+    final doneId = await idOf('多选已完成组条目', Kind.action);
+    final doneRow = find.byKey(Key('task-row-$doneId'));
+    await ensureRowVisible(tester, doneId);
+    await tapAndWait(
+      tester,
+      find.descendant(of: doneRow, matching: find.byKey(const Key('completeDot'))),
+    );
+    expect(
+      await pollStatus(doneId, 'archived'),
+      'archived',
+      reason: '开启档完成即写库归档',
+    );
+    // 库侧已确认写库，组流发射可能滞后于固定 300ms，用有界等待。
+    await waitFor(
+      tester,
+      find.byKey(const Key('group-completed')),
+      reason: '条目归入底部「已完成」组',
+    );
+
+    // 「已完成」组在列表底部，滚到底让目标行进视口再进多选。
+    final listScrollable = find
+        .descendant(
+          of: find.byKey(const Key('actionList')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(doneRow, -250, scrollable: listScrollable);
+    await ensureRowVisible(tester, doneId);
+
+    // 进入多选：进入即全选未完成条目，「已完成」组的行不在选中集内。
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    String count() =>
+        tester.widget<Text>(find.byKey(const Key('selection-count'))).data!;
+    final activeCount = (await activeActionIds()).length;
+    expect(
+      count(),
+      '已选择 $activeCount 项',
+      reason: 'UX-ACT-9 进入即全选未完成条目，「已选择 N 项」只数未完成',
+    );
+
+    // 该行行首仍是完成圈，不变方框（UI-ACT-5）：completeDot / completeDotCircle
+    // 都在（多选方框不挂这两个 Key），圈是圆形 success 绿底。
+    final colors = routeColors(tester, 'actions');
+    final dot = find.descendant(of: doneRow, matching: find.byKey(const Key('completeDot')));
+    expect(dot, findsOneWidget, reason: '已完成行行首不是多选方框');
+    final circle = tester.widget<Container>(
+      find.descendant(of: doneRow, matching: find.byKey(const Key('completeDotCircle'))),
+    );
+    final decor = circle.decoration! as BoxDecoration;
+    expect(decor.shape, BoxShape.circle, reason: 'UI-ACT-5 已完成的行在多选时不变方框');
+    expect(decor.color, colors.custom['success'], reason: '行首仍是完成态完成圈（success 绿）');
+
+    // 点该行、再点行首：选中计数都不变（不可勾选）。
+    await tapAndWait(tester, doneRow);
+    await settle(tester);
+    expect(count(), '已选择 $activeCount 项', reason: '点「已完成」组的行不切换选中');
+    await tapAndWait(tester, dot);
+    await settle(tester);
+    expect(count(), '已选择 $activeCount 项', reason: '点行首不切换选中');
+
+    // 全选也不选中「已完成」组的行（AC-ACT-10）。
+    await tapAndWait(tester, find.byKey(const Key('selection-all')));
+    await settle(tester);
+    expect(count(), '已选择 $activeCount 项', reason: 'AC-ACT-10 全选不选中「已完成」组的行');
+
+    // 批量标记完成不作用于它：status 与 updatedAt 批量前后相同。
+    final db0 = await openDb();
+    final before = await db0.taskItemById(doneId);
+    await db0.close();
+    await tapAndWait(tester, find.byKey(const Key('batch-complete')));
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget, reason: 'AC-ACT-9 批量完成保持多选');
+    final db2 = await openDb();
+    final after = await db2.taskItemById(doneId);
+    await db2.close();
+    expect(after!.status.name, before!.status.name, reason: 'AC-ACT-10 标记完成后该行状态不变');
+    expect(after.updatedAt, before.updatedAt, reason: '该行未被批量操作写入');
+    await ensureRowVisible(tester, doneId);
+    expect(
+      inList('actionList', '多选已完成组条目'),
+      findsOneWidget,
+      reason: '行仍在「已完成」组',
+    );
+
+    expect(find.byKey(const Key('detail-panel')), findsNothing, reason: '多选里点行 / 点行首不开详情');
+    // 本测试先开过「新建行动」弹窗：弹窗输入框销毁后焦点回落到路由 ModalScope
+    //（实测 primaryFocus 探针，2026-12-08），按键到不了壳层 CallbackShortcuts，
+    // Esc 不会退出多选。先把焦点放回壳层 Focus 节点（UI-SHELL-8 的显式取证路径）。
+    await refocusShell(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsNothing);
+    await shot(tester, 'actions-19-multi-select-excludes-completed');
   });
 }
