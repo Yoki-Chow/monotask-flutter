@@ -371,7 +371,7 @@ void main() {
       lessThanOrEqualTo(cardRect.bottom),
     );
 
-    // 开关：开启色 accent（仓库主人 2026-12-07 裁定），默认关、右对齐垂直居中
+    // 开关：开启色 accent（2026-12-07 已确认），默认关、右对齐垂直居中
     final sw = tester.widget<ShadSwitch>(
       find.byKey(const Key('settings-reliefExit')),
     );
@@ -414,7 +414,7 @@ void main() {
     expect(labelStyle.color, routeColors(tester, 'settings').mutedForeground);
 
     // 标题下 24 + 距上一张卡 40：回顾是第一组，标题到组标签的距离文档未单列，
-    // 实现取 24 + 40 = 64（见报告「需要仓库主人裁定」）。
+    // 实现取 24 + 40 = 64（见报告「待确认」）。
     expect(labelReview.top - titleRect.bottom, 64);
     expect(cardReview.top - labelReview.bottom, 20, reason: 'UI-SET-18 距本卡 20');
     expect(labelArchive.top - cardReview.bottom, 40, reason: 'UI-SET-18 距上一张卡 40');
@@ -537,7 +537,7 @@ void main() {
         reason: 'UI-SET-2 选项「$label」',
       );
     }
-    // 选中项底 accent（仓库主人 2026-12-07 裁定：下拉选中色 accent）
+    // 选中项底 accent（2026-12-07 已确认：下拉选中色 accent）
     final selectedOption = tester.widget<ShadOption>(
       find.byKey(const Key('choice-themeMode-system')),
     );

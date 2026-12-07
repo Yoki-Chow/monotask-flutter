@@ -48,7 +48,7 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         // v3：task_items 补 spawnedFromID / archivedAt / statusBeforeTrash
-        // （contracts/schema.md 2026-12-07 裁定）。旧数据三列为空；
+        // （见 contracts/schema.md，2026-12-07 已确认）。旧数据三列为空；
         // 升级前备份已在 main() 落盘（migration_backup.dart），到这里才动库。
         await m.addColumn(taskItems, taskItems.spawnedFromID);
         await m.addColumn(taskItems, taskItems.archivedAt);

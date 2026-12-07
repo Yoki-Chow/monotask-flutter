@@ -24,7 +24,7 @@ import '../tokens.dart';
 /// 右内容区内容列最大 788 居中。分类页 = 页标题 20/600 + 卡（surfaceLow 无边框
 /// 圆角 12）内的 70 高行（UI-SET-16/17）；「回顾与归档」用组标签分卡（UI-SET-18）。
 /// 写入失败（UI-SET-7）右下角错误 toast +「修改暂存在内存中」+ 重试；
-/// 重试成功后落库并撤 toast。开关开启色用 accent（仓库主人 2026-12-07 裁定）。
+/// 重试成功后落库并撤 toast。开关开启色用 accent（2026-12-07 已确认）。
 /// 回顾提醒的「送达」阻塞在 Windows 通知通道（见 DECISIONS.md），本期只落开关。
 
 /// 行说明文案（UI-SET-17 说明位与搜索登记共用同一份）。
@@ -861,7 +861,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ShadOption(
                 key: Key('choice-$key-$value'),
                 value: value,
-                // 下拉选中色 accent（仓库主人 2026-12-07 裁定；
+                // 下拉选中色 accent（2026-12-07 已确认；
                 // shadcn 默认 optionTheme.selectedBackgroundColor 为 null）。
                 selectedBackgroundColor: colors.accent,
                 child: Text(label, style: theme.textTheme.p),
@@ -956,7 +956,7 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   /// 开关：样式沿用设计系统（轨道 38x22），开启色用 accent
-  /// （docs/ui/windows/settings.md，仓库主人 2026-12-07 裁定）。
+  /// （docs/ui/windows/settings.md，2026-12-07 已确认）。
   Widget _appSwitch({
     required String keyName,
     required bool value,

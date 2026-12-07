@@ -344,7 +344,7 @@ void main() {
     expect(again.statusBeforeTrash, 'active',
         reason: '重复删除不改 statusBeforeTrash');
 
-    // 2026-12-07 裁定（AC-BOX-4 每个条目的详情面板都有「移到回收站」）：
+    // 2026-12-07 已确认（AC-BOX-4 每个条目的详情面板都有「移到回收站」）：
     // archived 也可删除，statusBeforeTrash = archived 供回收站恢复回原状态。
     final archivedTrashed = await tx.trash(archivedItem.id);
     expect(archivedTrashed.status, Status.trashed);

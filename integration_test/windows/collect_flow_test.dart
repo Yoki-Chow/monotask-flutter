@@ -57,7 +57,7 @@ void main() {
     await shot(tester, 'collect-01-seeded');
   });
 
-  // 仓库主人 2026-12-06 裁定（docs/ux/collect.md UX-COL-4）：常规启动一律不自动展开录入，
+  // 2026-12-06 已确认（docs/ux/collect.md UX-COL-4）：常规启动一律不自动展开录入，
   // 新库和上次展开过都一样；2026-12-07 落地（启动一律收起、收起状态不再持久化）。
   testWidgets('UX-COL-4：常规启动不自动展开录入（新库与上次展开过都一律收起）', (tester) async {
     await launchApp(tester);
@@ -587,7 +587,7 @@ void main() {
     await pickTheme('system');
   });
 
-  // AC-COL-8 / UI-SHELL-15 / UI-SHELL-16（2026-12-07 裁定）：收件条目详情也有
+  // AC-COL-8 / UI-SHELL-15 / UI-SHELL-16（2026-12-07 已确认）：收件条目详情也有
   // 「移到回收站」，点它先出全局确认对话框；取消不写库（二开库断言），确认进回收站。
   testWidgets('AC-COL-8 + UI-SHELL-15 + UI-SHELL-16：收件详情「移到回收站」先出确认对话框，取消不写库，确认进回收站', (
     tester,

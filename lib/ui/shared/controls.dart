@@ -384,7 +384,7 @@ class TopBarButton extends StatelessWidget {
     // 描边（ShadBorder width 1）由 ShadDecorator 画在内容约束之外：Container 按
     // BoxDecoration.padding 把 child 内缩，实际总高 = height + 上下描边。传给
     // ShadButton 的高度扣掉上下各 1px 描边，[height] 语义保持「渲染总高」
-    //（UI-COL-1 顶栏控件统一 32，2026-12-06 裁定描边按钮 34 是缺陷）。
+    //（UI-COL-1 顶栏控件统一 32，2026-12-06 已确认描边按钮 34 是缺陷）。
     final innerHeight = stroke == null ? height : height - 2;
     return ShadButton(
       key: Key(keyName),
