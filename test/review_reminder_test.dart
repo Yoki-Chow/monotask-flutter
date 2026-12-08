@@ -41,6 +41,22 @@ class _ThrowingChannel implements ReviewNotificationChannel {
   }) async => throw error;
 }
 
+/// 盖戳（reviewNotifyLastSentAt）第一次写就失败：模拟发送与盖戳之间中断
+/// 后的状态（issue #95 接缝，思路同 #114 给测试留接缝）。
+class _StampFailsOnceDb extends AppDatabase {
+  _StampFailsOnceDb() : super.memory();
+
+  int stampWrites = 0;
+
+  @override
+  Future<void> metaSet(String key, String value) async {
+    if (key == 'reviewNotifyLastSentAt' && ++stampWrites == 1) {
+      throw StateError('盖戳中断');
+    }
+    return super.metaSet(key, value);
+  }
+}
+
 void main() {
   final base = DateTime.now();
   // 以真实「今天」为基准推算，避免与零点相关的脆弱断言。
@@ -325,6 +341,50 @@ void main() {
       expect(logs, hasLength(1), reason: '吞掉前必须先记录错误（issue #96）');
       expect(logs.single, contains('通知通道故障'));
       expect(logs.single, contains('2026-'), reason: '日志要带时间');
+    });
+
+    test('发送与盖戳之间中断：重跑检查同日不重发（issue #95）', () async {
+      final stampy = _StampFailsOnceDb();
+      addTearDown(() => stampy.close().catchError((_) {}));
+      await stampy.metaSet('reviewNotify', '1');
+      await stampy.metaSet('reviewLastAt', '${at(8, 10)}');
+      now = todayAt(10);
+      final interrupted = ReviewReminder(
+        db: stampy,
+        channel: channel,
+        now: () => now,
+      );
+
+      // 第一次检查在发送与盖戳之间中断（盖戳写失败）。
+      await expectLater(interrupted.checkOnce(), throwsA(anything));
+
+      // 中断后重启重跑检查：同一天最多发一条（AC-SET-9 同天不重复）。
+      await interrupted.checkOnce();
+      await interrupted.checkOnce();
+      expect(channel.calls, 1, reason: 'issue #95：中断重启后不得同日重复弹');
+    });
+
+    test('发送失败：盖戳不生效，下次检查重试发送（issue #95）', () async {
+      await db.metaSet('reviewNotify', '1');
+      await db.metaSet('reviewLastAt', '${at(8, 10)}');
+      now = todayAt(10);
+      final broken = ReviewReminder(
+        db: db,
+        channel: _ThrowingChannel(StateError('通知通道故障')),
+        now: () => now,
+      );
+      await expectLater(broken.checkOnce(), throwsA(anything));
+      expect(
+        await db.metaGet('reviewNotifyLastSentAt'),
+        isNull,
+        reason: '发送失败不得留下「已发」的戳',
+      );
+
+      // 通道恢复后的下次检查重试发送并盖戳。
+      final healed = ReviewReminder(db: db, channel: channel, now: () => now);
+      await healed.checkOnce();
+      expect(channel.calls, 1, reason: '发送失败后下次检查要重试');
+      expect(await db.metaGet('reviewNotifyLastSentAt'), isNotNull);
     });
   });
 }

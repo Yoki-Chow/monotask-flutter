@@ -662,4 +662,9 @@ class AppDatabase extends _$AppDatabase {
       mode: InsertMode.insertOrReplace,
     );
   }
+
+  Future<void> metaDelete(String key) async {
+    await ensureReady();
+    await (delete(localMeta)..where((m) => m.key.equals(key))).go();
+  }
 }

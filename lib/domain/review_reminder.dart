@@ -130,11 +130,22 @@ class ReviewReminder {
       return;
     }
     final days = daysSinceReview(last!, now);
-    await channel.show(
-      title: '该回顾了',
-      body: '上次回顾 $days 天前 · 点击开始回顾',
-      onTap: () => onReviewNotificationActivated?.call(),
-    );
+    // 先盖戳再发送（issue #95）：发送与盖戳之间崩溃重启会同日重复弹一条。
+    // 戳先落库，中断发生在哪一步，重启后的检查都收敛为当天最多一条
+    // （make-operations-idempotent）。代价是盖戳后、发送前的中断会漏掉
+    // 当天这一条，不破坏 AC-SET-9（同天重启不重复）。
     await db.metaSet(_sentKey, '${now.millisecondsSinceEpoch}');
+    try {
+      await channel.show(
+        title: '该回顾了',
+        body: '上次回顾 $days 天前 · 点击开始回顾',
+        onTap: () => onReviewNotificationActivated?.call(),
+      );
+    } on Object {
+      // 发送失败清戳：不留「已发」的假状态，下次检查重试；错误继续上抛，
+      // 启动路径由 main 跳过并记录，轮询路径由 pollTick 记录后吞掉（#114）。
+      await db.metaDelete(_sentKey);
+      rethrow;
+    }
   }
 }
