@@ -632,6 +632,111 @@ void main() {
     await shot(tester, 'actions-06-multiselect');
   });
 
+  testWidgets('UI-SHELL-8 + UX-ACT-9：点「显示已完成」开关后焦点逃出壳层子树，Esc 仍退出多选', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 顺序先点开关再进多选：多选态筛选行整体隐藏（actions_page.dart 的
+    // showChrome = wide && !_multiSelect），issue 正文写的「进多选后点开关」
+    // 在界面上不可执行；可执行的用户路径是点开关（焦点逃出）→ 进多选 → Esc。
+    // ShadSwitch.onTap 调 FocusScope.of(context).unfocus()，默认 scope disposition
+    // 对壳层 FocusScope 取 enclosingScope 并把 primary focus 放到那里（home 路由的
+    // ModalScope）。ModalScope 在壳层 CallbackShortcuts 之上，键事件从那里只向上冒，
+    // Esc 退不出多选（#69）。点完记录焦点落点（探针取证）。
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    debugDumpFocusTree();
+    // ignore: avoid_print
+    print(
+      'FOCUS-PROBE after switch: primary=${FocusManager.instance.primaryFocus}',
+    );
+    final db = await openDb();
+    expect(await db.metaGet('showCompleted'), '1', reason: '开关开启已持久化');
+    await db.close();
+
+    // 进多选（进入即全选，UX-ACT-9）；点「多选」按钮不把焦点带回壳层子树。
+    await tapAndWait(tester, find.byKey(const Key('outline-action-multi')));
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsOneWidget);
+    // ignore: avoid_print
+    print(
+      'FOCUS-PROBE in multiselect: primary=${FocusManager.instance.primaryFocus}',
+    );
+
+    // UI-SHELL-8：Esc 顺序 = 收详情 → 页面处理 → 路由回退；无详情时页面处理
+    // 这一环是退出多选，窗口有焦点就生效。
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('selection-bar')), findsNothing, reason: 'Esc 退出多选');
+    expect(find.byKey(const Key('route-actions')), findsOneWidget);
+
+    // 还原「显示已完成」关闭档，后续测试回到默认。
+    await tapAndWait(tester, find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+    final db2 = await openDb();
+    expect(await db2.metaGet('showCompleted'), '0', reason: '还原为关闭');
+    await db2.close();
+  });
+
+  testWidgets('UI-SHELL-8：同类排查：点筛选下拉、保存清单视图、侧栏项后 Esc 仍按顺序生效', (
+    tester,
+  ) async {
+    await launchApp(tester);
+    await goActions(tester);
+
+    // 先开详情面板，让「收详情」这一环有可观察对象。
+    final id = await idOf('列出候选机型与评测', Kind.action);
+    await ensureRowVisible(tester, id);
+    Future<void> openDetail() async {
+      await ensureRowVisible(tester, id);
+      await tapAndWait(tester, find.byKey(Key('task-row-$id')));
+      await settle(tester);
+      expect(find.byKey(const Key('detail-panel')), findsOneWidget);
+    }
+
+    // 筛选下拉（TagFilterDropdown）：面板是当前层，Esc 先退面板（design-system
+    // 「Esc 退当前层」；面板 autofocus 在 portal 挂树时拿焦点），再 Esc 收详情
+    //（UI-SHELL-8 第一环）。面板收起有 ~150ms 反向动画，用有界等待。
+    await openDetail();
+    await tapAndWait(tester, find.byKey(const Key('tab-tagFilter')));
+    await settle(tester);
+    expect(find.byKey(const Key('tagFilterMenu')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await waitUntilGone(
+      tester,
+      find.byKey(const Key('tagFilterMenu')),
+      reason: 'Esc 先退当前层（筛选下拉面板）',
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('detail-panel')), findsNothing, reason: '面板关闭后壳层 Esc 仍生效');
+
+    // 保存为清单视图：对话框（根 overlay，不在壳层焦点链）取消后，Esc 收详情。
+    await openDetail();
+    await tapAndWait(tester, find.byKey(const Key('outline-action-saveView')));
+    await settle(tester);
+    expect(find.byKey(const Key('saveView-input')), findsOneWidget);
+    await tapAndWait(
+      tester,
+      find.descendant(of: find.byType(ShadDialog), matching: find.text('取消')),
+    );
+    // 对话框 pop 有退场动画，用有界等待消失。
+    await waitUntilGone(tester, find.byType(ShadDialog), reason: '对话框取消关闭');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('detail-panel')), findsNothing, reason: '对话框关闭后壳层 Esc 仍生效');
+
+    // 侧栏项（nav-archive，push 路由）：Esc 走路由回退回行动页。
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
+    await settle(tester);
+    expect(find.byKey(const Key('route-archive')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byKey(const Key('route-actions')), findsOneWidget, reason: 'Esc 回退到行动页');
+  });
+
   testWidgets('UX-ACT-10 + UI-SHELL-15：多选「删除所选」先出确认对话框，取消不写库，确认逐条进回收站并退出多选', (
     tester,
   ) async {

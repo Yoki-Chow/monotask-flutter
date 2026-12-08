@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -73,42 +74,57 @@ class _TagFilterDropdownState extends State<TagFilterDropdown> {
   }
 
   /// 下拉面板（两级分组随 watchTags 展开；无设计稿，沿用 popover 默认样式）。
+  /// 面板自身拿焦点（autofocus 在 portal 挂树时生效；ShadPopover 内部的
+  /// requestFocus 发生在 portal 挂树前，是空操作），Esc 退当前层
+  ///（design-system「Esc 退当前层」）：不然 Esc 落到壳层，收的是详情面板。
   Widget _menuPanel() {
     final theme = ShadTheme.of(context);
-    return SizedBox(
-      key: Key('${widget.keyPrefix}Menu'),
-      width: 240,
-      child: StreamBuilder<List<Tag>>(
-        stream: widget.db.watchTags(),
-        builder: (context, snapshot) {
-          final tags = snapshot.data ?? const <Tag>[];
-          if (tags.isEmpty) {
-            return Padding(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppTokens.space3,
-                vertical: AppTokens.space2,
-              ),
-              child: Text('暂无标签', style: theme.textTheme.muted),
-            );
-          }
-          final children = tags.where((t) => t.parentID != null).toList();
-          final rows = <Widget>[];
-          for (final root in tags.where((t) => t.parentID == null)) {
-            rows.add(_tagOption(root, label: '#${root.name}', bold: true));
-            if (root.isGroup) {
-              for (final child in children) {
-                if (child.parentID == root.id) {
-                  rows.add(_tagOption(child, label: child.name, indent: true));
+    return Focus(
+      autofocus: true,
+      onKeyEvent: (node, event) {
+        if (event.logicalKey == LogicalKeyboardKey.escape) {
+          _menu.hide();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: SizedBox(
+        key: Key('${widget.keyPrefix}Menu'),
+        width: 240,
+        child: StreamBuilder<List<Tag>>(
+          stream: widget.db.watchTags(),
+          builder: (context, snapshot) {
+            final tags = snapshot.data ?? const <Tag>[];
+            if (tags.isEmpty) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppTokens.space3,
+                  vertical: AppTokens.space2,
+                ),
+                child: Text('暂无标签', style: theme.textTheme.muted),
+              );
+            }
+            final children = tags.where((t) => t.parentID != null).toList();
+            final rows = <Widget>[];
+            for (final root in tags.where((t) => t.parentID == null)) {
+              rows.add(_tagOption(root, label: '#${root.name}', bold: true));
+              if (root.isGroup) {
+                for (final child in children) {
+                  if (child.parentID == root.id) {
+                    rows.add(
+                      _tagOption(child, label: child.name, indent: true),
+                    );
+                  }
                 }
               }
             }
-          }
-          return Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: rows,
-          );
-        },
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rows,
+            );
+          },
+        ),
       ),
     );
   }

@@ -196,6 +196,11 @@ class _AppShellState extends State<AppShell> {
     // 框架 unfocus(previouslyFocusedChild) 把焦点还给本 scope 的上一个焦点子
     //（通常是这个 Focus 节点），焦点不再落到 Navigator 的路由 FocusScope，
     // 按键继续途经壳层的 CallbackShortcuts。
+    // 内层 FocusScope 包住全部壳层内容（#69）：控件自己调 FocusScope.of(context)
+    // .unfocus() 时（shadcn_ui 的开关 / 复选框 / 单选 / 下拉都是这个写法），scope
+    // disposition 把 primary focus 放到「该 scope 的 enclosingScope」上。没有这一层
+    // 时解析到外层 FocusScope，焦点落到 home 路由的 ModalScope，按键不再途经
+    // CallbackShortcuts，Esc 失效；有这一层时落回外层 FocusScope，仍在壳层子树内。
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyB, control: true):
@@ -215,7 +220,8 @@ class _AppShellState extends State<AppShell> {
       child: FocusScope(
         child: Focus(
           autofocus: true,
-          child: LayoutBuilder(
+          child: FocusScope(
+            child: LayoutBuilder(
           builder: (context, constraints) {
             final layout = shellLayoutForWidth(constraints.maxWidth);
             if (layout != _lastLayout) {
@@ -291,6 +297,7 @@ class _AppShellState extends State<AppShell> {
           },
           ),
         ),
+      ),
       ),
     );
   }
