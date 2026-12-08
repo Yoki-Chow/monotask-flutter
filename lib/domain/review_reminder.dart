@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../db/app_database.dart';
 import 'app_clock.dart';
 import 'review_cycle.dart';
@@ -49,7 +51,9 @@ bool shouldRemindNow({
   final nextDate = DateTime(next.year, next.month, next.day);
   if (sentDate.isBefore(nextDate)) return true; // 发过的都在到期日之前：到期后还没发过
   // 到期日当天发过：之后每个自然日 9:00 起再提醒一次
-  return !now.isBefore(DateTime(today.year, today.month, today.day, reminderHour));
+  return !now.isBefore(
+    DateTime(today.year, today.month, today.day, reminderHour),
+  );
 }
 
 /// 到期提醒调度：启动检查一次（main 里 await，保证补发先于首帧落定）+
@@ -57,8 +61,11 @@ bool shouldRemindNow({
 /// 无内存状态；同时把派生的下次回顾时间对齐进 `reviewNextAt`（设置里改周期
 /// 后派生值会变，物化值跟着对齐，保证与回顾页显示同一个值）。
 class ReviewReminder {
-  ReviewReminder({required this.db, required this.channel, DateTime Function()? now})
-    : now = now ?? appNow;
+  ReviewReminder({
+    required this.db,
+    required this.channel,
+    DateTime Function()? now,
+  }) : now = now ?? appNow;
 
   final AppDatabase db;
   final ReviewNotificationChannel channel;
@@ -78,13 +85,24 @@ class ReviewReminder {
   /// 运行中每分钟检查（当天 9:00 到点提醒）。App 生命周期内不停止。
   void startPolling() {
     _timer ??= Timer.periodic(const Duration(minutes: 1), (_) {
-      _check().catchError((_) {});
+      unawaited(pollTick());
     });
   }
 
   void stopPolling() {
     _timer?.cancel();
     _timer = null;
+  }
+
+  /// 计时回调：与 [checkOnce] 同一条检查，但轮询语境下单次失败只吞掉不
+  /// 中断（轮询在 App 生命周期内持续运行，一次失败不能停掉之后的提醒）。
+  /// 吞之前先经 debugPrint 记录错误与时间（issue #96：吞错不得静默）。
+  /// 标注 @visibleForTesting 是给测试一条直接触发吞错路径的接缝。
+  @visibleForTesting
+  Future<void> pollTick() {
+    return _check().catchError((Object error) {
+      debugPrint('${now()} [review-reminder] 轮询检查失败，已忽略并继续轮询: $error');
+    });
   }
 
   Future<void> _check() async {
