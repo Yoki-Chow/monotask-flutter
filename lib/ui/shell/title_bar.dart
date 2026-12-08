@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
@@ -72,9 +73,9 @@ class _TitleBarState extends State<TitleBar> with WindowListener {
               onPanStart: (_) => windowManager.startDragging(),
               onDoubleTap: () async {
                 if (await windowManager.isMaximized()) {
-                  windowManager.unmaximize();
+                  unawaited(windowManager.unmaximize());
                 } else {
-                  windowManager.maximize();
+                  unawaited(windowManager.maximize());
                 }
               },
               child: Align(

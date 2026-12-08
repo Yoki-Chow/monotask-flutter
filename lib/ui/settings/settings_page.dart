@@ -1038,7 +1038,7 @@ class _SettingsPageState extends State<SettingsPage> {
                             final n = await export(Directory(dirSnap.data!));
                             if (!mounted) return;
                             setState(() {});
-                            await showShadDialog(
+                            await showShadDialog<void>(
                               context: this.context,
                               builder: (dialogCtx) => ShadDialog(
                                 title: const Text('导出完成'),

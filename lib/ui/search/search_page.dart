@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
@@ -226,7 +227,7 @@ class _SearchPageState extends State<SearchPage> {
                                 behavior: HitTestBehavior.opaque,
                                 onTap: () async {
                                   await _pickTag(t.id);
-                                  if (_query.isNotEmpty) _submit(_query);
+                                  if (_query.isNotEmpty) unawaited(_submit(_query));
                                 },
                                 child: Container(
                                   height: 24,

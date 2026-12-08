@@ -119,7 +119,7 @@ class _AndroidShellPrototypeState extends State<AndroidShellPrototype> {
             )
             .whenComplete(() => _detailOpen = false);
       default:
-        showModalBottomSheet(
+        showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
           useSafeArea: true,
