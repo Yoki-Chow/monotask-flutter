@@ -6,7 +6,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import '../../db/app_database.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
-import '../actions/action_row.dart' show ActionRow;
+import '../shared/action_row.dart' show ActionRow;
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
 import '../shared/states.dart';

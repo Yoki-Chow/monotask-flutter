@@ -12,13 +12,13 @@ import '../../domain/transition.dart';
 import '../shell/app_router.dart';
 import '../shell/saved_views.dart';
 import '../shell/shell_scope.dart';
+import '../shared/action_row.dart';
 import '../shared/controls.dart';
 import '../shared/dialogs.dart';
 import '../shared/page_header.dart';
 import '../shared/states.dart';
 import '../shared/tag_picker.dart';
 import '../tokens.dart';
-import 'action_row.dart';
 import 'schedule_view.dart';
 
 enum _View { list, schedule }

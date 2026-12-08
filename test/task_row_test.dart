@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
-import 'package:monotask/ui/actions/action_row.dart';
+import 'package:monotask/ui/shared/action_row.dart';
 import 'package:monotask/ui/theme.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
