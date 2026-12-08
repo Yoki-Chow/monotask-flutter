@@ -1,6 +1,7 @@
 ﻿import 'dart:io';
 
 import 'package:drift/drift.dart' as drift;
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/db/migration_backup.dart';
@@ -306,4 +307,91 @@ void main() {
     await second.close();
     await dir.delete(recursive: true);
   });
+
+  test('首开时另一实例抢先写入 deviceId，实例以库内值为准，HLC nodeId 不漂移', () async {
+    const stored = 'aaaaaaaa-1111-2222-3333-444444444444';
+    final dir = await Directory.systemTemp.createTemp('monotask-deviceid');
+    final file = File('${dir.path}${Platform.pathSeparator}db.sqlite');
+
+    // 复刻并发首开的输家分支：deviceId 查询读到空（本实例以为自己是首开者），
+    // 但随后的 insert 执行前另一连接已写入库内值，insertOrIgnore 被忽略
+    //（issue #94）。同步执行器保证注入恰好落在两条语句之间。
+    final db = AppDatabase(
+      NativeDatabase(file).interceptWith(_RivalDeviceIdInsert(file, stored)),
+    );
+    await db.ensureReady();
+
+    expect(db.deviceId, stored, reason: 'insert 被忽略后内存值不得保留新生成值');
+    expect(
+      db.hlcClock.nodeId,
+      stored.replaceAll('-', '').substring(0, 8),
+      reason: 'HLC nodeId 随库内 deviceId 收敛',
+    );
+
+    await db.close();
+    await dir.delete(recursive: true);
+  });
+}
+
+/// 复刻并发首开的输家分支：deviceId 查询返回空之后、随后的插入执行之前，
+/// 用第二个连接写入库内值（另一实例抢先落库），insertOrIgnore 因此被忽略。
+///
+/// beforeOpen 期间的查询默认走底层执行器（绕过拦截器），ensureOpen 在此
+/// 把打开回调重定向到拦截后的执行器，注入才能落在两条语句之间。
+class _RivalDeviceIdInsert extends drift.QueryInterceptor {
+  final File file;
+  final String value;
+
+  var _armed = true;
+
+  _RivalDeviceIdInsert(this.file, this.value);
+
+  @override
+  Future<bool> ensureOpen(
+    drift.QueryExecutor executor,
+    drift.QueryExecutorUser user,
+  ) {
+    return executor.ensureOpen(_BeforeOpenViaInterceptor(user, this));
+  }
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    drift.QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    if (_armed && statement.contains('local_meta')) {
+      _armed = false;
+      if (rows.isEmpty) {
+        final raw = sqlite3.open(file.path);
+        raw.execute(
+          "INSERT INTO local_meta (key, value) VALUES ('deviceId', ?)",
+          [value],
+        );
+        raw.close();
+      }
+    }
+    return rows;
+  }
+}
+
+/// 打开回调里的查询改走拦截器包过的执行器（与 drift 默认路径的唯一差别）。
+/// drift 传入 beforeOpen 的是免锁迁移执行器，包住它注入才不与打开锁互斥。
+class _BeforeOpenViaInterceptor implements drift.QueryExecutorUser {
+  final drift.QueryExecutorUser _delegate;
+  final drift.QueryInterceptor _interceptor;
+
+  _BeforeOpenViaInterceptor(this._delegate, this._interceptor);
+
+  @override
+  int get schemaVersion => _delegate.schemaVersion;
+
+  @override
+  Future<void> beforeOpen(
+    drift.QueryExecutor executor,
+    drift.OpeningDetails details,
+  ) {
+    return _delegate.beforeOpen(executor.interceptWith(_interceptor), details);
+  }
 }

@@ -74,6 +74,12 @@ class AppDatabase extends _$AppDatabase {
         LocalMetaCompanion.insert(key: 'deviceId', value: deviceId),
         mode: InsertMode.insertOrIgnore,
       );
+      // insertOrIgnore 会被并发首开的另一实例抢先落库忽略；重读库内值，
+      // 内存身份与库内一致，HLC nodeId 不随实例漂移（issue #94）。
+      final stored = await (select(localMeta)
+            ..where((m) => m.key.equals('deviceId')))
+          .getSingle();
+      deviceId = stored.value;
     }
     hlcClock = HlcClock(deviceId.replaceAll('-', '').substring(0, 8));
   }
