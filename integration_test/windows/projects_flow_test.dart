@@ -470,12 +470,8 @@ void main() {
     expect(afterUndoPromo!.status, Status.active);
     expect(afterUndoPromo.archivedAt, isNull);
 
-    await tapAndWait(tester, find.byKey(const Key('nav-item-3')));
-    await settle(tester);
-    await tapAndWait(tester, find.byKey(const Key('boxArchive')));
-    await settle(tester);
-    expect(find.textContaining('条已归档'), findsOneWidget);
-    await tapAndWait(tester, find.byKey(const Key('openArchivePage')));
+    // 侧栏「沉淀」分区「归档」（nav-archive）进归档页（UI-SHELL-2 改版后的唯一入口）。
+    await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);
     expect(inRoute('archive', find.text('等促销下单')), findsNothing, reason: '撤销后从归档消失');
     await shot(tester, 'projects-10-show-completed-undo');
