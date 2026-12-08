@@ -49,34 +49,10 @@ Future<void> main(List<String> args) async {
   final dbFile = override != null
       ? File(override)
       : defaultDbFile(await getApplicationSupportDirectory());
-  // 迁移前备份（docs/features/data-sync.md「迁移」）：库版本低于当前 schema
-  // 时先复制带时间戳的备份，备份失败抛出、不迁移；无需备份返回 null。
-  // AppDatabase 构造不打开库（首查询才开），备份先于 drift 的迁移执行。
-  await backupBeforeMigration(
-    dbFile: dbFile,
-    targetVersion: AppDatabase.currentSchemaVersion,
-  );
-  final db = AppDatabase.file(dbFile);
-  await seedIfEmpty(db);
-  // 回收站自动清理（settings.md 垃圾箱自动清理）：只在启动时执行，受起算门控；
-  // 周期开启却没有起算时刻（默认值、旧库）时这里只记起算时刻，不清。
-  await db.startupTrashCleanup();
-  // 每日首次启动自动导出（settings.md export，默认开；未选目录则跳过）。
-  await MarkdownExporter(db).autoExportIfDue();
-
-  final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
-  final savedMode = await db.metaGet('themeMode');
-  if (savedMode == 'light' || savedMode == 'dark') {
-    themeMode.value = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
-  }
-
-  // 到期提醒通知（review.md「到期提醒通知」）：启动补发检查先于首帧（await，
-  // AC-SET-9 首次启动补发），运行中每分钟检查当天 9:00 到点。
-  final reminder = ReviewReminder(
-    db: db,
-    channel: LocalNotifierChannel(),
-  );
-  await reminder.checkOnce();
+  final boot = await bootstrapApp(dbFile: dbFile);
+  final db = boot.db;
+  final themeMode = boot.themeMode;
+  final reminder = boot.reminder;
 
   // 全局快速入口（UX-COL-2 / AC-SET-7）：按 local_meta 注册，没有就落默认组合。
   // 只在真实进程里启用；主机 widget 测试不经 main()，不会发生系统级注册。
@@ -98,6 +74,100 @@ Future<void> main(List<String> args) async {
     ),
   );
   reminder.startPolling();
+}
+
+/// 启动准备的产物：main() 用它装配窗口、壳层与提醒轮询。
+@visibleForTesting
+class BootstrapResult {
+  final AppDatabase db;
+  final ValueNotifier<ThemeMode> themeMode;
+  final ReviewReminder reminder;
+
+  /// 非关键启动步骤失败时的跳过记录（`步骤名: 原因`）。
+  final List<String> skipped;
+
+  BootstrapResult({
+    required this.db,
+    required this.themeMode,
+    required this.reminder,
+    required this.skipped,
+  });
+}
+
+/// runApp 之前的启动序列：迁移前备份、种子、清理、自动导出、读主题、
+/// 提醒补发检查。备份失败抛出（data-sync.md「迁移」：备份失败就不迁移）；
+/// 其余四个非关键步骤失败只记入 skipped，不阻断启动（issue #84）。
+/// exporter 与 reminder 是测试注入点，生产传 null 走默认构造。
+@visibleForTesting
+Future<BootstrapResult> bootstrapApp({
+  required File dbFile,
+  MarkdownExporter? exporter,
+  ReviewReminder? reminder,
+}) async {
+  final skipped = <String>[];
+  // 迁移前备份（docs/features/data-sync.md「迁移」）：库版本低于当前 schema
+  // 时先复制带时间戳的备份，备份失败抛出、不迁移；无需备份返回 null。
+  // AppDatabase 构造不打开库（首查询才开），备份先于 drift 的迁移执行。
+  await backupBeforeMigration(
+    dbFile: dbFile,
+    targetVersion: AppDatabase.currentSchemaVersion,
+  );
+  final db = AppDatabase.file(dbFile);
+
+  // 以下四个非关键步骤（issue #84）：失败只损失该步能力，不能让应用
+  // 起不来。错误来源不可枚举（sqlite、文件系统、平台通道），因此捕获
+  // Object；每个 catch 的注释写明该步失败为何不阻断启动。
+  try {
+    await seedIfEmpty(db);
+  } on Object catch (e) {
+    // 种子只服务首启演示内容，失败不损伤既有数据，库本身可用。
+    skipped.add('seedIfEmpty: $e');
+    debugPrint('启动步骤 seedIfEmpty 失败，跳过：$e');
+  }
+
+  // 回收站自动清理（settings.md 垃圾箱自动清理）：只在启动时执行，受起算门控；
+  // 周期开启却没有起算时刻（默认值、旧库）时这里只记起算时刻，不清。
+  try {
+    await db.startupTrashCleanup();
+  } on Object catch (e) {
+    // 清理失败只是垃圾箱延后清，下次启动重跑（该步幂等）。
+    skipped.add('startupTrashCleanup: $e');
+    debugPrint('启动步骤 startupTrashCleanup 失败，跳过：$e');
+  }
+
+  // 每日首次启动自动导出（settings.md export，默认开；未选目录则跳过）。
+  try {
+    await (exporter ?? MarkdownExporter(db)).autoExportIfDue();
+  } on Object catch (e) {
+    // 导出失败（磁盘满、目录失效）只损失当日导出文件，下次导出重跑。
+    skipped.add('autoExportIfDue: $e');
+    debugPrint('启动步骤 autoExportIfDue 失败，跳过：$e');
+  }
+
+  final themeMode = ValueNotifier<ThemeMode>(ThemeMode.system);
+  final savedMode = await db.metaGet('themeMode');
+  if (savedMode == 'light' || savedMode == 'dark') {
+    themeMode.value = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
+  }
+
+  // 到期提醒通知（review.md「到期提醒通知」）：启动补发检查先于首帧（await，
+  // AC-SET-9 首次启动补发），运行中每分钟检查当天 9:00 到点。
+  final effectiveReminder =
+      reminder ?? ReviewReminder(db: db, channel: LocalNotifierChannel());
+  try {
+    await effectiveReminder.checkOnce();
+  } on Object catch (e) {
+    // 补发失败只延后一次提醒，启动后轮询每分钟重试，不丢提醒能力。
+    skipped.add('checkOnce: $e');
+    debugPrint('启动步骤 reminder.checkOnce 失败，跳过：$e');
+  }
+
+  return BootstrapResult(
+    db: db,
+    themeMode: themeMode,
+    reminder: effectiveReminder,
+    skipped: skipped,
+  );
 }
 
 /// `--db=<path>`：库文件路径覆盖（审计 / 测试用，指向扩充过的测试库）；未传返回 null。
