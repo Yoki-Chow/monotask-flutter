@@ -19,6 +19,7 @@ import '../shell/app_router.dart';
 import '../shell/saved_views.dart';
 import '../shell/shell_scope.dart';
 import '../tokens.dart';
+import 'action_page_chrome.dart';
 import 'schedule_view.dart';
 
 enum _View { list, schedule }
@@ -1223,7 +1224,7 @@ class _ActionsPageState extends State<ActionsPage> {
         // 闭包捕获局部变量后类型提升失效，先落到非空局部再进闭包。
         if (banner != null) {
           final text = banner;
-          entries.add(() => _Banner(text));
+          entries.add(() => ActionsBanner(text));
         }
       }
       entries.addAll(
@@ -1245,7 +1246,7 @@ class _ActionsPageState extends State<ActionsPage> {
       // 按完成时间倒序（流内排序），行样式同 UI-ACT-6。
       if (_showCompleted && _settled.isNotEmpty) {
         entries.add(
-          () => const _GroupHeader(key: Key('group-completed'), title: '已完成'),
+          () => const GroupHeader(key: Key('group-completed'), title: '已完成'),
         );
         for (final item in _settled) {
           entries.add(() => _row(item, completed: true, settled: true));
@@ -1312,63 +1313,6 @@ class _ActionsPageState extends State<ActionsPage> {
           : () => widget.onOpenDetail(id),
       onComplete: onComplete,
       onChecked: (_) => _toggleSelect(id),
-    );
-  }
-}
-
-/// 分组标题（01-行动 318,274 1072x26：「今天 · 11月21日 周六」14/600，高 26）。
-class _GroupHeader extends StatelessWidget {
-  final String title;
-  const _GroupHeader({super.key, required this.title});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    return SizedBox(
-      height: 26,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          title,
-          style: theme.textTheme.p.copyWith(
-            color: theme.colorScheme.foreground,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 今日清空横幅（01-行动-今日清空 370,482 1032x36：通栏 successSoft 底，勾图标 + 12 字居中）。
-class _Banner extends StatelessWidget {
-  final String text;
-  const _Banner(this.text);
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final fg = theme.colorScheme.custom['success']!;
-    return Container(
-      key: const Key('banner-today'),
-      height: 36,
-      decoration: BoxDecoration(
-        color: theme.colorScheme.custom['successSoft'],
-        borderRadius: const BorderRadius.all(
-          Radius.circular(AppTokens.radiusControl),
-        ),
-      ),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(LucideIcons.check, size: 14, color: fg),
-          const SizedBox(width: AppTokens.space2),
-          Text(
-            text,
-            style: theme.textTheme.custom['caption']!.copyWith(color: fg),
-          ),
-        ],
-      ),
     );
   }
 }
