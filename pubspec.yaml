@@ -59,6 +59,9 @@ dependencies:
   # platform/quick_entry_hotkey.dart 直接 import（全局快捷键 FFI：RegisterHotKey /
   # message-only 窗口 / calloc，见 2026-12-07 方案实验，.trae/prompts/windows-code/05）。
   ffi: ^2.2.0
+  # db/migration_backup.dart 直接 import（@visibleForTesting 标注测试注入拷贝的
+  # 接缝；db 层不引 flutter/foundation，保持不依赖 Flutter）。
+  meta: ^1.18.0
 
 dev_dependencies:
   flutter_test:
