@@ -120,6 +120,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
       return;
     }
     final resolved = await TagService(widget.db).filterTagIDs(id);
+    if (!mounted) return;
     setState(() {
       _tagFilterID = id;
       _resolvedTagIDs = resolved;

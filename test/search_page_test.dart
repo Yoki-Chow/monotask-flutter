@@ -1,3 +1,8 @@
+import 'dart:async';
+
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -7,6 +12,9 @@ import 'package:monotask/domain/enums.dart';
 import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/search/search_page.dart';
+import 'package:monotask/ui/theme.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// 全局搜索取证（10-搜索 / search.md 判据 1-5）：跨收件 / 行动 / 归档命中
 /// 且垃圾箱排除、类型筛选、标签筛选（组展开）、点结果进详情无直接操作、
@@ -98,7 +106,10 @@ void main() {
     await openSearch(tester);
     await search(tester, '标高');
     // 分组头在前，项目行可能落在视口下方：滚动让 ListView 构建它
-    await tester.drag(find.byKey(const Key('searchResults')), const Offset(0, -400));
+    await tester.drag(
+      find.byKey(const Key('searchResults')),
+      const Offset(0, -400),
+    );
     await tester.pumpAndSettle();
     expect(find.text('标高项目'), findsOneWidget);
 
@@ -227,4 +238,65 @@ void main() {
     expect(find.text('搜索范围：行动 / 项目 / 收件 / 沉淀 / 归档（不含垃圾箱）'), findsOneWidget);
     await closeDb(tester);
   });
+
+  testWidgets('#87：热门标签 Future 在页面销毁后返回，不抛 setState-after-dispose', (
+    tester,
+  ) async {
+    // 本用例自建门控库；先关掉 setUp 的库，避免 drift 多实例警告。
+    await db.close();
+    final gate = _Gate();
+    final gatedDb = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+    final tag = await TagService(gatedDb).createTag(name: '在家中');
+
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ShadApp(
+        theme: appThemeLight,
+        home: SearchPage(db: gatedDb, onOpenDetail: (_) {}),
+      ),
+    );
+    await settle(tester);
+    expect(find.byKey(Key('hot-tag-${tag.id}')), findsOneWidget);
+
+    // 关门：filterTagIDs 的 tagById 查询已执行，结果被门拦住，Future 挂起。
+    gate.completer = Completer<void>();
+    await tester.tap(find.byKey(Key('hot-tag-${tag.id}')));
+    await settle(tester);
+
+    // Future 未返回时移除页面，dispose 先于 await 续体。
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // 放行 Future：改前 setState-after-dispose 抛 FlutterError，改后无事。
+    gate.completer!.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    // 关库纪律同 closeDb：先 pump 一天清掉 drift 流移除计时器，FakeAsync
+    // 下计时器不自行前进，直接 close 会死等。
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
+    await gatedDb.close();
+  });
+}
+
+/// 门控 executor（#87 时序构造）：completer 非空时，runSelect 在底层查询
+/// 完成后先挂起，等 completer 放行才交回结果，让页面 await 的 Future
+/// 在测试里可控。
+class _Gate extends QueryInterceptor {
+  Completer<void>? completer;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    final c = completer;
+    if (c != null && !c.isCompleted) await c.future;
+    return rows;
+  }
 }

@@ -1,4 +1,8 @@
-import 'package:drift/drift.dart' show Value;
+import 'dart:async';
+
+import 'package:drift/drift.dart'
+    show ApplyInterceptor, QueryExecutor, QueryInterceptor, Value;
+import 'package:drift/native.dart';
 import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +11,9 @@ import 'package:monotask/domain/enums.dart';
 import 'package:monotask/domain/tag_service.dart';
 import 'package:monotask/domain/transition.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/ui/projects/projects_page.dart';
+import 'package:monotask/ui/theme.dart';
+import 'package:shadcn_ui/shadcn_ui.dart';
 
 /// 项目页取证（04-项目 / projects.md 判据 1 / 5）：列表展示、标签筛选、
 /// 页内搜索无结果、无项目空态、子行动完成圈、选中项目开右栏详情与归档。
@@ -38,7 +45,10 @@ void main() {
     await tester.pump();
   }
 
-  Future<void> pumpApp(WidgetTester tester, {Size size = const Size(1440, 900)}) async {
+  Future<void> pumpApp(
+    WidgetTester tester, {
+    Size size = const Size(1440, 900),
+  }) async {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -120,12 +130,7 @@ void main() {
     final tag = await TagService(db).createTag(name: '在家中');
     await TagService(db).attachTags(p1.id, [tag.id]);
     for (var i = 0; i < 5; i++) {
-      await seedChild(
-        p1.id,
-        '已完成子行动 $i',
-        done: true,
-        updatedAt: at(0, 9, i),
-      );
+      await seedChild(p1.id, '已完成子行动 $i', done: true, updatedAt: at(0, 9, i));
     }
     await seedChild(
       p1.id,
@@ -282,8 +287,11 @@ void main() {
     await pumpApp(tester);
     await go(tester, '项目');
 
-    expect(find.byKey(const Key('projectDetail')), findsOneWidget,
-        reason: '首项目默认选中，子行动卡可见');
+    expect(
+      find.byKey(const Key('projectDetail')),
+      findsOneWidget,
+      reason: '首项目默认选中，子行动卡可见',
+    );
     expect(find.text('装修书房'), findsWidgets);
 
     await tester.tap(find.byKey(Key('project-row-${p1.id}')));
@@ -296,40 +304,93 @@ void main() {
     await settle(tester);
     final archived = await db.taskItemById(p1.id);
     expect(archived!.status, Status.archived);
-    expect(find.byKey(const Key('state-empty')), findsOneWidget,
-        reason: '唯一项目归档后列表空');
+    expect(
+      find.byKey(const Key('state-empty')),
+      findsOneWidget,
+      reason: '唯一项目归档后列表空',
+    );
     await closeDb(tester);
   });
 
-  testWidgets('UI-PRJ-10：minimal（≤900）详情整页替换列表（返回项目 + 新建项目）；compact（1024）仍是双栏', (tester) async {
-    final p = await seedProject('装修书房', updatedAt: at(0, 10, 0));
-    await seedChild(p.id, '确定书桌位置与尺寸', updatedAt: at(-1, 9, 0));
+  testWidgets(
+    'UI-PRJ-10：minimal（≤900）详情整页替换列表（返回项目 + 新建项目）；compact（1024）仍是双栏',
+    (tester) async {
+      final p = await seedProject('装修书房', updatedAt: at(0, 10, 0));
+      await seedChild(p.id, '确定书桌位置与尺寸', updatedAt: at(-1, 9, 0));
 
-    // minimal：列表仍在，点项目行 → 整页详情替换列表。
-    await pumpApp(tester, size: const Size(800, 560));
-    await go(tester, '项目');
-    await settle(tester);
-    await tester.tap(
-      find.descendant(
-        of: find.byKey(const Key('projectList')),
-        matching: find.text('装修书房'),
+      // minimal：列表仍在，点项目行 → 整页详情替换列表。
+      await pumpApp(tester, size: const Size(800, 560));
+      await go(tester, '项目');
+      await settle(tester);
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const Key('projectList')),
+          matching: find.text('装修书房'),
+        ),
+      );
+      await settle(tester);
+      await settle(tester);
+      expect(find.byKey(const Key('backToProjects')), findsOneWidget);
+      expect(find.byKey(const Key('newProject')), findsOneWidget);
+      expect(find.byKey(const Key('projectList')), findsNothing);
+      expect(find.byKey(const Key('projectDetail')), findsOneWidget);
+      expect(find.text('装修书房'), findsOneWidget);
+
+      // compact（901–1200）：双栏（列表 + 子行动卡），无整页详情。
+      tester.view.physicalSize = const Size(1024, 700);
+      await tester.pumpAndSettle(const Duration(milliseconds: 300));
+      expect(find.byKey(const Key('projectList')), findsOneWidget);
+      expect(find.byKey(const Key('backToProjects')), findsNothing);
+      expect(find.byKey(const Key('projectDetail')), findsOneWidget);
+      await closeDb(tester);
+    },
+  );
+
+  testWidgets('#87：标签筛选 Future 在页面销毁后返回，不抛 setState-after-dispose', (
+    tester,
+  ) async {
+    // 本用例自建门控库；先关掉 setUp 的库，避免 drift 多实例警告。
+    await db.close();
+    final gate = _Gate();
+    final gatedDb = AppDatabase(NativeDatabase.memory().interceptWith(gate));
+    final tag = await TagService(gatedDb).createTag(name: '在家中');
+
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ShadApp(
+        theme: appThemeLight,
+        home: ProjectsPage(db: gatedDb, onOpenDetail: (_) {}),
       ),
     );
     await settle(tester);
-    await settle(tester);
-    expect(find.byKey(const Key('backToProjects')), findsOneWidget);
-    expect(find.byKey(const Key('newProject')), findsOneWidget);
-    expect(find.byKey(const Key('projectList')), findsNothing);
-    expect(find.byKey(const Key('projectDetail')), findsOneWidget);
-    expect(find.text('装修书房'), findsOneWidget);
 
-    // compact（901–1200）：双栏（列表 + 子行动卡），无整页详情。
-    tester.view.physicalSize = const Size(1024, 700);
-    await tester.pumpAndSettle(const Duration(milliseconds: 300));
-    expect(find.byKey(const Key('projectList')), findsOneWidget);
-    expect(find.byKey(const Key('backToProjects')), findsNothing);
-    expect(find.byKey(const Key('projectDetail')), findsOneWidget);
-    await closeDb(tester);
+    // 门开着先展开筛选面板，等 watchTags 首帧落地。
+    await tester.tap(find.byKey(const Key('tab-projTagFilter')));
+    await tester.pump(const Duration(milliseconds: 300));
+    await settle(tester);
+    expect(find.byKey(Key('projTagFilter-${tag.id}')), findsOneWidget);
+
+    // 关门：filterTagIDs 的 tagById 查询已执行，结果被门拦住，Future 挂起。
+    gate.completer = Completer<void>();
+    await tester.tap(find.byKey(Key('projTagFilter-${tag.id}')));
+    await settle(tester);
+
+    // Future 未返回时移除页面，dispose 先于 await 续体。
+    await tester.pumpWidget(const SizedBox.shrink());
+
+    // 放行 Future：改前 setState-after-dispose 抛 FlutterError，改后无事。
+    gate.completer!.complete();
+    await tester.pump();
+    await tester.pump();
+
+    expect(tester.takeException(), isNull);
+    // 关库纪律同 closeDb：先 pump 一天清掉 drift 流移除计时器，FakeAsync
+    // 下计时器不自行前进，直接 close 会死等。
+    await tester.pump(const Duration(days: 1));
+    await tester.pump();
+    await gatedDb.close();
   });
 }
 
@@ -337,4 +398,23 @@ void main() {
 String _shortDate(int millis) {
   final d = DateTime.fromMillisecondsSinceEpoch(millis);
   return '${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+/// 门控 executor（#87 时序构造）：completer 非空时，runSelect 在底层查询
+/// 完成后先挂起，等 completer 放行才交回结果，让页面 await 的 Future
+/// 在测试里可控。
+class _Gate extends QueryInterceptor {
+  Completer<void>? completer;
+
+  @override
+  Future<List<Map<String, Object?>>> runSelect(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) async {
+    final rows = await executor.runSelect(statement, args);
+    final c = completer;
+    if (c != null && !c.isCompleted) await c.future;
+    return rows;
+  }
 }

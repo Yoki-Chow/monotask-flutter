@@ -81,6 +81,7 @@ class _SearchPageState extends State<SearchPage> {
       return;
     }
     final resolved = await _tagSvc.filterTagIDs(id);
+    if (!mounted) return;
     setState(() {
       _tagFilterID = id;
       _resolvedTagIDs = resolved;
