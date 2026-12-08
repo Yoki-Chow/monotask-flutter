@@ -7,8 +7,8 @@ import 'package:monotask/main.dart';
 import 'package:monotask/ui/shared/tag_picker.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadDialog;
 
-/// 标签选择弹窗取证（audit B3）：长标签名单行省略，列表底部留白让
-/// 最后一行完整显示（可滚动到底）。
+/// 标签选择弹窗取证（audit B3）：长标签名单行省略，滚动到底后
+/// 最后一行完整显示（不被切一半）。
 void main() {
   late AppDatabase db;
   late ValueNotifier<ThemeMode> themeMode;
@@ -28,18 +28,16 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('B3：长标签名单行省略，列表底部留白让最后一行完整显示', (tester) async {
+  testWidgets('B3：长标签名单行省略，滚动到底后最后一行完整显示', (tester) async {
     tester.view.physicalSize = const Size(1440, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final tagSvc = TagService(db);
-    final long = await tagSvc.createTag(
-      name: '这是一个很长很长的标签名称用来测试对话框省略号是否正常工作',
-    );
-    // 3 个填充标签：总数 4 行全部落在 ListView 视区内（240 高）。
-    for (var i = 0; i < 3; i++) {
+    // 12 个填充标签 + 1 个长名标签（最后一行）：总高超出 240 视口，必须滚动。
+    for (var i = 0; i < 12; i++) {
       await tagSvc.createTag(name: '填充标签 $i');
     }
+    final long = await tagSvc.createTag(name: '这是一个很长很长的标签名称用来测试对话框省略号是否正常工作');
     await tester.pumpWidget(MonotaskApp(db: db, themeMode: themeMode));
     await settle(tester);
 
@@ -51,28 +49,31 @@ void main() {
     await settleOverlay(tester);
     expect(tester.takeException(), isNull, reason: 'B3 长名不溢出对话框');
 
-    final list = tester.widget<ListView>(find.byType(ListView).last);
-    final listPadding = list.padding;
+    // 滚到列表底部：scrollUntilVisible 只保证最后一行进入缓存区，再拖一把
+    // 推到 maxScrollExtent，之后用几何断言最后一行完整落在视口内。
+    final listView = find.byType(ListView).last;
+    final scrollable = find
+        .descendant(of: listView, matching: find.byType(Scrollable))
+        .first;
+    final lastRow = find.byKey(Key('tagOption-${long.id}'));
+    await tester.scrollUntilVisible(lastRow, 100, scrollable: scrollable);
+    await tester.drag(scrollable, const Offset(0, -500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+
+    final lastRect = tester.getRect(lastRow);
+    final listRect = tester.getRect(listView);
     expect(
-      listPadding is EdgeInsets && listPadding.bottom == 8,
+      lastRect.bottom <= listRect.bottom + 0.5,
       isTrue,
-      reason: 'B3 列表底部留白 8：最后一行不被切一半',
+      reason: 'B3 滚动到底后最后一行完整可见（不被切一半）',
     );
     final longText = tester.widget<Text>(
-      find.descendant(
-        of: find.byKey(Key('tagOption-${long.id}')),
-        matching: find.byType(Text),
-      ),
+      find.descendant(of: lastRow, matching: find.byType(Text)),
     );
     expect(longText.maxLines, 1, reason: 'B3 长名单行');
     expect(longText.overflow, TextOverflow.ellipsis);
-    final optionRect = tester.getRect(find.byKey(Key('tagOption-${long.id}')));
-    final listRect = tester.getRect(find.byType(ListView).last);
-    expect(
-      optionRect.bottom <= listRect.bottom + 0.5,
-      isTrue,
-      reason: 'B3 首屏即完整显示',
-    );
 
     // pop 对话框（完成 route Future）→ 卸载 → 推过 drift 关闭计时器 → await 关库。
     // 漏掉任何一步测试体都会永挂（FakeAsync 下未完成的 Future 永不返回）。
