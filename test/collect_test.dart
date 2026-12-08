@@ -52,9 +52,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('判据1+5：启动面板一律收起；展开后提交标题+描述，列表出现该条目，提交即收起且不持久化', (
-    tester,
-  ) async {
+  testWidgets('判据1+5：启动面板一律收起；展开后提交标题+描述，列表出现该条目，提交即收起且不持久化', (tester) async {
     await pumpApp(tester);
     expect(find.byKey(const Key('capturePanelCollapsed')), findsOneWidget);
     expect(find.byKey(const Key('titleField')), findsNothing);
@@ -289,6 +287,28 @@ void main() {
     await settle(tester);
     expect(find.byKey(const Key('inboxList')), findsOneWidget);
     expect(find.text('遛狗'), findsOneWidget);
+    await closeDb(tester);
+  });
+
+  testWidgets('build 纪律：收件箱 200 条时列表惰性构建，只建可见行（issue #88）', (tester) async {
+    for (var i = 0; i < 200; i++) {
+      await db.captureInboxItem(title: '条目$i');
+    }
+    await pumpApp(tester);
+    await expandPanel(tester);
+
+    // children: 版本的 SliverList 同样只挂载可见 Element（未滚动时实测 11 行），
+    // 行数区分不了构建方式；但它在 build() 时全量构造了全部行 widget
+    //（SliverChildListDelegate.children）。惰性构建的可观察保证是 builder
+    // delegate：行 widget 只在滚动需要时经 itemBuilder 构造。
+    final list = tester.widget<ListView>(find.byKey(const Key('inboxList')));
+    expect(
+      list.childrenDelegate,
+      isA<SliverChildBuilderDelegate>(),
+      reason: 'ListView.builder 按需构造行，build() 不再全量构造 200 行',
+    );
+    final builtRows = tester.widgetList(find.byType(InboxRow)).length;
+    expect(builtRows, lessThan(100), reason: '未滚动时只有可见行挂载');
     await closeDb(tester);
   });
 

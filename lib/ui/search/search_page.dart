@@ -24,11 +24,7 @@ class SearchPage extends StatefulWidget {
   final AppDatabase db;
   final void Function(String itemId) onOpenDetail;
 
-  const SearchPage({
-    super.key,
-    required this.db,
-    required this.onOpenDetail,
-  });
+  const SearchPage({super.key, required this.db, required this.onOpenDetail});
 
   @override
   State<SearchPage> createState() => _SearchPageState();
@@ -242,9 +238,7 @@ class _SearchPageState extends State<SearchPage> {
                                     color: colors.custom['surfaceHigh'],
                                     border: Border.all(color: colors.input),
                                     borderRadius: const BorderRadius.all(
-                                      Radius.circular(
-                                        AppTokens.radiusControl,
-                                      ),
+                                      Radius.circular(AppTokens.radiusControl),
                                     ),
                                   ),
                                   child: Text(
@@ -337,29 +331,40 @@ class _SearchPageState extends State<SearchPage> {
                     ],
                   ),
                 )
-              : ListView(
-                  key: const Key('searchResults'),
-                  children: [
-                    for (final entry in filtered.entries) ...[
-                      _groupHeader(theme, entry.value, entry.key),
-                      for (final item in entry.value)
-                        _ResultRow(
-                          item: item,
-                          meta: _metaLine(theme, item),
-                          onOpen: () => widget.onOpenDetail(item.id),
-                        ),
-                    ],
-                    if (filtered.isEmpty)
-                      Center(
-                        child: Text(
-                          '该类型下没有命中',
-                          style: theme.textTheme.muted,
-                        ),
-                      ),
-                  ],
-                ),
+              : _resultsList(theme, filtered),
         ),
       ],
+    );
+  }
+
+  /// 分组结果列表（10 p00）：条目收集为构造闭包，由 ListView.builder 按需
+  /// 构建（build 纪律：结果可无限增长）；顺序为每组先组头后行。
+  Widget _resultsList(
+    ShadThemeData theme,
+    Map<_SearchGroup, List<TaskItem>> filtered,
+  ) {
+    final entries = <Widget Function()>[];
+    for (final entry in filtered.entries) {
+      entries.add(() => _groupHeader(theme, entry.value, entry.key));
+      for (final item in entry.value) {
+        entries.add(
+          () => _ResultRow(
+            item: item,
+            meta: _metaLine(theme, item),
+            onOpen: () => widget.onOpenDetail(item.id),
+          ),
+        );
+      }
+    }
+    if (filtered.isEmpty) {
+      entries.add(
+        () => Center(child: Text('该类型下没有命中', style: theme.textTheme.muted)),
+      );
+    }
+    return ListView.builder(
+      key: const Key('searchResults'),
+      itemCount: entries.length,
+      itemBuilder: (context, index) => entries[index](),
     );
   }
 
@@ -465,12 +470,12 @@ class _SearchPageState extends State<SearchPage> {
 
 extension on _SearchGroup {
   String get label => switch (this) {
-        _SearchGroup.inbox => '收件',
-        _SearchGroup.action => '行动',
-        _SearchGroup.project => '项目',
-        _SearchGroup.sediments => '沉淀',
-        _SearchGroup.archive => '归档',
-      };
+    _SearchGroup.inbox => '收件',
+    _SearchGroup.action => '行动',
+    _SearchGroup.project => '项目',
+    _SearchGroup.sediments => '沉淀',
+    _SearchGroup.archive => '归档',
+  };
 }
 
 /// 结果行（10 p00 340,313）：标题 13.5 + 元信息 12 muted；点击进详情，

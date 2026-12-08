@@ -478,7 +478,8 @@ class _ActionsPageState extends State<ActionsPage> {
       if (!mounted) return;
       setState(() {
         _notice = (
-          title: '已撤销 ${batch.ids.length - skipped.length} 项，'
+          title:
+              '已撤销 ${batch.ids.length - skipped.length} 项，'
               '${skipped.length} 项未能撤销',
           description: '不可补偿：${titles.join('、')}',
         );
@@ -1101,23 +1102,23 @@ class _ActionsPageState extends State<ActionsPage> {
             description: '检查拼写或更换关键词；搜索范围含归档、不含垃圾箱',
           );
         }
-        return ListView(
+        return ListView.builder(
           key: const Key('searchResults'),
-          children: [
-            for (final item in results)
-              ActionRow(
-                item: item,
-                tags: _tagsByItem[item.id] ?? const [],
-                tagsById: _tagsById,
-                projectTitle: item.parentID == null
-                    ? null
-                    : _projectTitles[item.parentID!],
-                showLeading: false,
-                dimmed:
-                    item.kind == Kind.waiting || item.status != Status.active,
-                onTap: () => widget.onOpenDetail(item.id),
-              ),
-          ],
+          itemCount: results.length,
+          itemBuilder: (context, index) {
+            final item = results[index];
+            return ActionRow(
+              item: item,
+              tags: _tagsByItem[item.id] ?? const [],
+              tagsById: _tagsById,
+              projectTitle: item.parentID == null
+                  ? null
+                  : _projectTitles[item.parentID!],
+              showLeading: false,
+              dimmed: item.kind == Kind.waiting || item.status != Status.active,
+              onTap: () => widget.onOpenDetail(item.id),
+            );
+          },
         );
       },
     );
@@ -1201,47 +1202,68 @@ class _ActionsPageState extends State<ActionsPage> {
     }
 
     // 列表按 今天 → 明天 → 以后 → 等待中 排列，不显示分组标题（UI-ACT-4）；
-    // 底部「已完成」组保留标题（UI-FLT-6）。
-    final children = <Widget>[];
+    // 底部「已完成」组保留标题（UI-FLT-6）。条目收集为构造闭包，由
+    // ListView.builder 按需构建（build 纪律：列表可无限增长）。
+    final entries = <Widget Function()>[];
     if (_scope == _Scope.actions) {
       if (todayItems.isNotEmpty || _settledToday.isNotEmpty) {
         for (final item in activeToday) {
-          children.add(_row(item));
+          entries.add(() => _row(item));
         }
         for (final item in optimisticToday) {
-          children.add(_row(item, completed: true));
+          entries.add(() => _row(item, completed: true));
         }
         // 关闭档：今天段收灰字完成行（UI-ACT-13）。开启档已结清条目统一
         // 归列表底部「已完成」组，这里不再重复渲染。
         if (activeToday.isEmpty && optimisticToday.isEmpty && !_showCompleted) {
           for (final item in _settledToday) {
-            children.add(_row(item, completed: true));
+            entries.add(() => _row(item, completed: true));
           }
         }
-        if (banner != null) children.add(_Banner(banner));
+        // 闭包捕获局部变量后类型提升失效，先落到非空局部再进闭包。
+        if (banner != null) {
+          final text = banner;
+          entries.add(() => _Banner(text));
+        }
       }
-      children.addAll(tomorrowItems.map(_row));
+      entries.addAll(
+        tomorrowItems.map(
+          (i) =>
+              () => _row(i),
+        ),
+      );
       for (final item in laterItems) {
-        children.add(_row(item, dimmed: item.scheduledAt == null));
+        entries.add(() => _row(item, dimmed: item.scheduledAt == null));
       }
-      children.addAll(waiting.map((i) => _row(i, dimmed: true)));
+      entries.addAll(
+        waiting.map(
+          (i) =>
+              () => _row(i, dimmed: true),
+        ),
+      );
       // 「已完成」组（UI-FLT-6 / AC-FLT-5）：completed + archived，
       // 按完成时间倒序（流内排序），行样式同 UI-ACT-6。
       if (_showCompleted && _settled.isNotEmpty) {
-        children.add(
-          const _GroupHeader(key: Key('group-completed'), title: '已完成'),
+        entries.add(
+          () => const _GroupHeader(key: Key('group-completed'), title: '已完成'),
         );
         for (final item in _settled) {
-          children.add(_row(item, completed: true, settled: true));
+          entries.add(() => _row(item, completed: true, settled: true));
         }
       }
     } else {
-      children.addAll(items.map((i) => _row(i, dimmed: true)));
+      entries.addAll(
+        items.map(
+          (i) =>
+              () => _row(i, dimmed: true),
+        ),
+      );
     }
 
-    return ListView(
+    return ListView.builder(
       key: Key(_scope == _Scope.actions ? 'actionList' : 'waitingList'),
-      children: children,
+      itemCount: entries.length,
+      itemBuilder: (context, index) => entries[index](),
     );
   }
 

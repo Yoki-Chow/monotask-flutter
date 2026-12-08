@@ -257,10 +257,8 @@ Future<Set<String>?> showTagPicker(
 }) {
   return showShadDialog<Set<String>>(
     context: context,
-    builder: (context) => _TagPickerDialog(
-      db: db,
-      initiallySelected: initiallySelected,
-    ),
+    builder: (context) =>
+        _TagPickerDialog(db: db, initiallySelected: initiallySelected),
   );
 }
 
@@ -348,33 +346,34 @@ class _TagPickerDialogState extends State<_TagPickerDialog> {
                     child: Text('没有匹配的标签', style: theme.textTheme.muted),
                   );
                 }
-                return ListView(
+                return ListView.builder(
                   // 底部留白让最后一行完整显示（audit B3：对话框最后一行被切一半）。
                   padding: const EdgeInsets.only(bottom: 8),
-                  children: [
-                    for (final t in visible)
-                      _selected.contains(t.id)
-                          ? ShadButton.secondary(
-                              key: Key('tagOption-${t.id}'),
-                              onPressed: () =>
-                                  setState(() => _selected.remove(t.id)),
-                              child: Text(
-                                tagDisplayPath(t, byId),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            )
-                          : ShadButton.ghost(
-                              key: Key('tagOption-${t.id}'),
-                              onPressed: () =>
-                                  setState(() => _selected.add(t.id)),
-                              child: Text(
-                                tagDisplayPath(t, byId),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) {
+                    final t = visible[index];
+                    return _selected.contains(t.id)
+                        ? ShadButton.secondary(
+                            key: Key('tagOption-${t.id}'),
+                            onPressed: () =>
+                                setState(() => _selected.remove(t.id)),
+                            child: Text(
+                              tagDisplayPath(t, byId),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
-                  ],
+                          )
+                        : ShadButton.ghost(
+                            key: Key('tagOption-${t.id}'),
+                            onPressed: () =>
+                                setState(() => _selected.add(t.id)),
+                            child: Text(
+                              tagDisplayPath(t, byId),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          );
+                  },
                 );
               },
             ),

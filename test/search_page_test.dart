@@ -280,6 +280,40 @@ void main() {
     await tester.pump();
     await gatedDb.close();
   });
+
+  testWidgets('build 纪律：搜索结果 200 条时列表惰性构建，只建可见行（issue #88）', (tester) async {
+    final ids = <String>[];
+    for (var i = 0; i < 200; i++) {
+      final item = await db.createItem(kind: Kind.action, title: '牛奶行动$i');
+      ids.add(item.id);
+    }
+    await pumpApp(tester);
+    await openSearch(tester);
+    await search(tester, '牛奶');
+
+    // children: 版本在 build() 时全量构造全部行 widget
+    //（SliverChildListDelegate.children），SliverList 只挂载可见 Element，
+    // 行数区分不了构建方式；惰性构建的可观察保证是 builder delegate。
+    final list = tester.widget<ListView>(
+      find.byKey(const Key('searchResults')),
+    );
+    expect(
+      list.childrenDelegate,
+      isA<SliverChildBuilderDelegate>(),
+      reason: 'ListView.builder 按需构造行，build() 不再全量构造 ${ids.length} 行',
+    );
+    final builtRows = tester
+        .widgetList(
+          find.byWidgetPredicate((w) {
+            final key = w.key;
+            return key is ValueKey<String> &&
+                key.value.startsWith('search-result-');
+          }),
+        )
+        .length;
+    expect(builtRows, lessThan(100), reason: '未滚动时只有可见行挂载');
+    await closeDb(tester);
+  });
 }
 
 /// 门控 executor（#87 时序构造）：completer 非空时，runSelect 在底层查询

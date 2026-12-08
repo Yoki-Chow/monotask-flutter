@@ -365,32 +365,34 @@ class _CollectPageState extends State<CollectPage> {
         description: '换个关键词；搜索范围是收件箱条目的标题与描述',
       );
     }
-    return ListView(
+    return ListView.builder(
       key: const Key('searchResults'),
       padding: EdgeInsets.zero,
-      children: [
-        for (final (i, item) in hits.indexed)
-          InboxRow(
-            item: item,
-            showSeparator: i < hits.length - 1,
-            onTap: () => widget.onOpenDetail(item.id),
-          ),
-      ],
+      itemCount: hits.length,
+      itemBuilder: (context, i) {
+        final item = hits[i];
+        return InboxRow(
+          item: item,
+          showSeparator: i < hits.length - 1,
+          onTap: () => widget.onOpenDetail(item.id),
+        );
+      },
     );
   }
 
   Widget _inboxList(List<TaskItem> items) {
-    return ListView(
+    return ListView.builder(
       key: const Key('inboxList'),
       padding: EdgeInsets.zero,
-      children: [
-        for (final (i, item) in items.indexed)
-          InboxRow(
-            item: item,
-            showSeparator: i < items.length - 1,
-            onTap: () => widget.onOpenDetail(item.id),
-          ),
-      ],
+      itemCount: items.length,
+      itemBuilder: (context, i) {
+        final item = items[i];
+        return InboxRow(
+          item: item,
+          showSeparator: i < items.length - 1,
+          onTap: () => widget.onOpenDetail(item.id),
+        );
+      },
     );
   }
 
