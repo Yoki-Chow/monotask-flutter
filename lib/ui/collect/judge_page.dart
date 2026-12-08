@@ -15,6 +15,7 @@ import '../shared/states.dart';
 import '../shared/tag_picker.dart';
 import '../shell/shell_scope.dart';
 import '../tokens.dart';
+import './judge_page_widgets.dart';
 import 'inbox_row.dart' show captureTimeLabel;
 import 'judge_guide.dart';
 
@@ -53,16 +54,6 @@ class _JudgePageState extends State<JudgePage> {
 
   static const _orderKey = 'queueOrder';
   static const _reliefKey = 'reliefExit';
-
-  /// 完成页统计单位（03-判断-收件箱已清空「3 条行动 · 1 个项目 · 2 条未来可能会」）。
-  static const _units = {
-    '行动': '条行动',
-    '项目': '个项目',
-    '等待': '条等待',
-    '未来可能会': '条未来可能会',
-    '参考资料': '条参考资料',
-    '垃圾箱': '条垃圾箱',
-  };
 
   // null = 首帧加载中；_loadError 非空 = 加载失败。
   List<TaskItem>? _queue;
@@ -358,7 +349,8 @@ class _JudgePageState extends State<JudgePage> {
     final queue = _queue;
     final Widget body;
     if (_loadError != null) {
-      body = _stateContainer(
+      body = judgeStateContainer(
+        context,
         ErrorState(
           key: const Key('state-error'),
           title: '数据加载失败',
@@ -368,13 +360,19 @@ class _JudgePageState extends State<JudgePage> {
         ),
       );
     } else if (queue == null) {
-      body = _stateContainer(
+      body = judgeStateContainer(
+        context,
         const SingleChildScrollView(
           child: SkeletonList(key: Key('state-loading')),
         ),
       );
     } else if (_done) {
-      body = _doneView();
+      body = judgeDoneView(
+        context,
+        tally: _tally,
+        emptyAtEntry: _queue!.isEmpty,
+        onExit: widget.onExit,
+      );
     } else {
       final item = queue[_index];
       _syncEditors(item);
@@ -507,95 +505,6 @@ class _JudgePageState extends State<JudgePage> {
           onPressed: widget.onExit,
         ),
       ],
-    );
-  }
-
-  /// 空态 / 错误态 / 完成页的容器卡（03-判断-加载失败 316,248 1132x720 白底 #E9EAEE 描边圆角 12，
-  /// 撑满内容区剩余高度，底部留白 32）。
-  Widget _stateContainer(Widget child) {
-    final colors = ShadTheme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppTokens.pagePaddingHorizontal),
-      child: Container(
-        key: const Key('judge-state-card'),
-        decoration: BoxDecoration(
-          color: colors.background,
-          border: Border.all(color: colors.border),
-          borderRadius: const BorderRadius.all(
-            Radius.circular(AppTokens.radiusOverlay),
-          ),
-        ),
-        child: child,
-      ),
-    );
-  }
-
-  /// 完成页（03-判断-收件箱已清空）：successSoft 方块 + 勾、「判断完成」18/600、
-  /// 「N 张卡片已全部归类 …」12 textSub、底部居中「回到收集页」140x36。
-  Widget _doneView() {
-    final theme = ShadTheme.of(context);
-    final colors = theme.colorScheme;
-    final total = _tally.values.fold(0, (a, b) => a + b);
-    final parts = [
-      for (final e in _tally.entries)
-        if (e.value > 0) '${e.value} ${_units[e.key]}',
-    ];
-    final emptyAtEntry = _queue!.isEmpty;
-    return _stateContainer(
-      Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const SizedBox(height: 36),
-          Center(
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: BoxDecoration(
-                color: colors.custom['successSoft'],
-                borderRadius: const BorderRadius.all(
-                  Radius.circular(AppTokens.radiusContainer),
-                ),
-              ),
-              child: Center(
-                child: Icon(
-                  LucideIcons.check,
-                  size: 28,
-                  color: colors.custom['success'],
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(height: AppTokens.space4),
-          Text(
-            key: const Key('judge-done-title'),
-            emptyAtEntry ? '收件箱已清空' : '判断完成',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.h3.copyWith(color: colors.foreground),
-          ),
-          if (total > 0) ...[
-            const SizedBox(height: 6),
-            Text(
-              key: const Key('judge-done-summary'),
-              '$total 张卡片已全部归类 ${parts.join(' · ')}',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.custom['caption']!.copyWith(
-                color: colors.mutedForeground,
-              ),
-            ),
-          ],
-          const Spacer(),
-          Center(
-            child: TopBarButton(
-              keyName: 'judgeBackToCollect',
-              label: '回到收集页',
-              style: TopBarButtonStyle.primary,
-              height: 36,
-              onTap: widget.onExit,
-            ),
-          ),
-          const SizedBox(height: AppTokens.space4 + 4),
-        ],
-      ),
     );
   }
 
@@ -787,7 +696,7 @@ class _JudgePageState extends State<JudgePage> {
       padding: EdgeInsets.zero,
       children: [
         _divider(),
-        _ChoiceRow(
+        ChoiceRow(
           keyName: 'judgeToAction',
           icon: LucideIcons.circleCheck,
           iconColor: colors.primary,
@@ -797,7 +706,7 @@ class _JudgePageState extends State<JudgePage> {
           onTap: () => setState(() => _choice = const ToAction()),
         ),
         if (!locked)
-          _ChoiceRow(
+          ChoiceRow(
             keyName: 'judgePickProject',
             icon: LucideIcons.folder,
             iconColor: colors.custom['success']!,
@@ -807,7 +716,7 @@ class _JudgePageState extends State<JudgePage> {
             onTap: () => setState(() => _picking = !_picking),
           ),
         if (!locked && _picking) ...[
-          _ChoiceRow(
+          ChoiceRow(
             keyName: 'judgeNewProject',
             label: '新建项目（以卡片标题命名）',
             indent: true,
@@ -818,7 +727,7 @@ class _JudgePageState extends State<JudgePage> {
             }),
           ),
           for (final p in _projects)
-            _ChoiceRow(
+            ChoiceRow(
               keyName: 'judgeProjectOption-${p.id}',
               label: p.title,
               indent: true,
@@ -829,7 +738,7 @@ class _JudgePageState extends State<JudgePage> {
               }),
             ),
         ],
-        _ChoiceRow(
+        ChoiceRow(
           keyName: 'judgeToWaiting',
           icon: LucideIcons.hourglass,
           iconColor: colors.custom['warning']!,
@@ -839,7 +748,7 @@ class _JudgePageState extends State<JudgePage> {
           onTap: () => setState(() => _choice = const ToWaiting()),
         ),
         if (!locked)
-          _ChoiceRow(
+          ChoiceRow(
             keyName: 'judgeToSomeday',
             icon: LucideIcons.sparkles,
             iconColor: colors.custom['someday']!,
@@ -848,7 +757,7 @@ class _JudgePageState extends State<JudgePage> {
             onTap: () => setState(() => _choice = const ToSomeday()),
           ),
         if (!locked)
-          _ChoiceRow(
+          ChoiceRow(
             keyName: 'judgeToTrash',
             icon: LucideIcons.trash,
             iconColor: colors.destructive,
@@ -871,118 +780,4 @@ class _JudgePageState extends State<JudgePage> {
       color: ShadTheme.of(context).colorScheme.custom['divider'],
     ),
   );
-}
-
-/// 归类行：Hover 底 surfaceLow；选中左缘 3px accent 竖条、图标与文字 accent（danger 行除外）。
-class _ChoiceRow extends StatefulWidget {
-  final String keyName;
-  final String label;
-  final IconData? icon;
-  final Color? iconColor;
-  final bool selected;
-  final bool danger;
-  final bool first;
-  final bool last;
-  final bool indent;
-  final String? trailing;
-  final VoidCallback onTap;
-
-  const _ChoiceRow({
-    required this.keyName,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.icon,
-    this.iconColor,
-    this.danger = false,
-    this.first = false,
-    this.last = false,
-    this.indent = false,
-    this.trailing,
-  });
-
-  @override
-  State<_ChoiceRow> createState() => _ChoiceRowState();
-}
-
-class _ChoiceRowState extends State<_ChoiceRow> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final colors = theme.colorScheme;
-    final accent = widget.selected && !widget.danger;
-    final fg = widget.danger
-        ? colors.destructive
-        : accent
-        ? colors.primary
-        : colors.foreground;
-    final iconColor = accent
-        ? colors.primary
-        : (widget.iconColor ?? colors.mutedForeground);
-    return Column(
-      children: [
-        MouseRegion(
-          onEnter: (_) => setState(() => _hovered = true),
-          onExit: (_) => setState(() => _hovered = false),
-          cursor: SystemMouseCursors.click,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onTap,
-            child: Container(
-              key: Key(widget.keyName),
-              height: widget.first ? 64 : (widget.indent ? 40 : 52),
-              padding: EdgeInsets.only(
-                left: widget.indent ? 64 : 30,
-                right: 24,
-              ),
-              decoration: BoxDecoration(
-                color: _hovered && !widget.selected
-                    ? colors.custom['surfaceLow']
-                    : null,
-                border: widget.selected
-                    ? Border(left: BorderSide(color: colors.primary, width: 3))
-                    : null,
-              ),
-              child: Row(
-                children: [
-                  if (widget.icon != null) ...[
-                    Icon(widget.icon, size: 20, color: iconColor),
-                    const SizedBox(width: 14),
-                  ],
-                  Text(
-                    widget.label,
-                    style: theme.textTheme.p.copyWith(color: fg),
-                  ),
-                  if (widget.trailing != null) ...[
-                    const SizedBox(width: AppTokens.space3),
-                    Text(
-                      widget.trailing!,
-                      style: theme.textTheme.custom['caption']!.copyWith(
-                        color: colors.mutedForeground,
-                      ),
-                    ),
-                  ],
-                  const Spacer(),
-                  Icon(
-                    LucideIcons.chevronRight,
-                    size: 14,
-                    color: colors.custom['textFaint'],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        if (!widget.last)
-          Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppTokens.pagePaddingHorizontal,
-            ),
-            child: Container(height: 1, color: colors.custom['divider']),
-          ),
-      ],
-    );
-  }
 }
