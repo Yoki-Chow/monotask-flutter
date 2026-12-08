@@ -499,12 +499,34 @@ void main() {
     await finish(tester);
   });
 
-  testWidgets('UI-SHELL-18：分区折叠与 5 行上限：预置库滚动区 ≤160 滚到最后、组折叠收子标签、重启后折叠复位', (tester) async {
+  testWidgets('UI-SHELL-18：分区折叠与 5 行上限：预置库滚动区按行高算足 5 行、不滚动第 5 行完整可见第 6 行不可见、组折叠收子标签、重启后折叠复位', (tester) async {
     // 预置库（主机侧前置直写，非用户路径）：1 组 + 6 子标签 + 1 独立标签、
     // 8 个清单视图。实机的用户路径取证见 integration_test/windows/shell_flow_test.dart。
+    expect(
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarItemHeight,
+        AppTokens.sidebarItemPitch,
+      ),
+      206,
+      reason: 'UI-SHELL-18：38 号行按行高算足 5 行（4*42+38）；'
+          '现源码没有 38 号行的滚动分区，「沉淀」固定五行不设滚动区',
+    );
+    expect(
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarSubItemHeight,
+        AppTokens.sidebarSubItemPitch,
+      ),
+      168,
+      reason: 'UI-SHELL-18：二级 32 号行按行高算足 5 行（4*34+32）',
+    );
     final group = await TagService(db).createTag(name: '工作', isGroup: true);
+    final childIds = <String, String>{};
     for (var i = 1; i <= 6; i++) {
-      await TagService(db).createTag(name: 'c$i', parentID: group.id);
+      final child = await TagService(db).createTag(
+        name: 'c$i',
+        parentID: group.id,
+      );
+      childIds['c$i'] = child.id;
     }
     await TagService(db).createTag(name: '在家中');
     await db.metaSet(
@@ -516,13 +538,33 @@ void main() {
     );
     await pumpApp(tester);
 
-    // 清单视图分区滚动区 ≤ 160（5 行），「等待中」在滚动区外。
+    // 清单视图分区滚动区 = 168（按行高算足 5 行），「等待中」在滚动区外；
+    // 不滚动时第 5 行（视图5）完整可见，第 6 行（视图6）不可见。
     final savedScroll = find.byKey(const Key('sidebar-scroll-savedViews'));
     expect(
       tester.getSize(savedScroll).height,
-      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
-      reason: '内容区最高 5 行（160）',
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarSubItemHeight,
+        AppTokens.sidebarSubItemPitch,
+      ),
+      reason: '内容区高度按行高算足 5 行（4*34+32=168）',
     );
+    final viewRow5 = tester.getRect(find.byKey(const Key('saved-view-sv_5')));
+    expect(
+      viewRow5.bottom,
+      lessThanOrEqualTo(tester.getRect(savedScroll).bottom),
+      reason: '不滚动时第 5 行（视图5）的底边在滚动区内',
+    );
+    final viewRow6 = find.byKey(const Key('saved-view-sv_6'));
+    if (viewRow6.evaluate().isEmpty) {
+      expect(viewRow6, findsNothing, reason: '第 6 行（视图6）不可见：懒构建未挂树');
+    } else {
+      expect(
+        tester.getRect(viewRow6).top,
+        greaterThanOrEqualTo(tester.getRect(savedScroll).bottom),
+        reason: '第 6 行（视图6）不可见：行顶在滚动区底边之下',
+      );
+    }
     expect(
       find.descendant(
         of: savedScroll,
@@ -539,6 +581,35 @@ void main() {
       lessThan(tester.getRect(savedScroll).bottom),
       reason: '能滚到最后一个视图',
     );
+
+    // 标签分区同规则：第 5 行（c4）完整可见，第 6 行（c5）不可见。
+    final tagsScroll = find.byKey(const Key('sidebar-scroll-tags'));
+    expect(
+      tester.getSize(tagsScroll).height,
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarSubItemHeight,
+        AppTokens.sidebarSubItemPitch,
+      ),
+      reason: '标签滚动区同样按行高算足 5 行（168）',
+    );
+    final tagRow5 = tester.getRect(
+      find.byKey(Key('sidebar-tag-${childIds['c4']}')),
+    );
+    expect(
+      tagRow5.bottom,
+      lessThanOrEqualTo(tester.getRect(tagsScroll).bottom),
+      reason: '不滚动时第 5 行（c4）的底边在滚动区内',
+    );
+    final tagRow6 = find.byKey(Key('sidebar-tag-${childIds['c5']}'));
+    if (tagRow6.evaluate().isEmpty) {
+      expect(tagRow6, findsNothing, reason: '第 6 行（c5）不可见：懒构建未挂树');
+    } else {
+      expect(
+        tester.getRect(tagRow6).top,
+        greaterThanOrEqualTo(tester.getRect(tagsScroll).bottom),
+        reason: '第 6 行（c5）不可见：行顶在滚动区底边之下',
+      );
+    }
 
     // 标签组折叠箭头收子标签，组行仍在；再点恢复。
     await tester.tap(find.byKey(Key('sidebar-tag-toggle-${group.id}')));

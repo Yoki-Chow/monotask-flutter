@@ -376,12 +376,13 @@ class _CollapseToggle extends StatelessWidget {
 /// 分区（UI-SHELL-2 / UI-SHELL-18）：标题是折叠按钮（[titleKey] =
 /// `sidebar-section-<名>`），点标题展开或收起该分区，收起时只剩标题；折叠状态
 /// 只在本次运行内保持（组件内存态，不写库、不跨重启）。内容区在滚动区
-/// （[scrollKey] = `sidebar-scroll-<名>`）内最高 5 行（160，
-/// AppTokens.sidebarSectionMaxHeight），超出在分区内上下滚动；[pinned] 是
-/// 滚动区外的固定项（「等待中」）。[scrollKey] 为 null 或内容不足五行时
-/// 滚动区收缩到内容高度，不出滚动条（「沉淀」固定五行，永不超出）。
-/// [keepChildrenWhenRailCollapsed] = true 的分区（「沉淀」）在侧栏折叠态保留
-/// 子项（44x44 图标块），只隐藏标题（UI-SHELL-4）；其余分区侧栏折叠态整体隐藏。
+///（[scrollKey] = `sidebar-scroll-<名>`）内最高 5 行，高度按内容行高算足 5 行
+///（AppTokens.sidebarSectionMaxHeight：38 号行 206、二级 32 号行 168），超出在
+/// 分区内上下滚动；[pinned] 是滚动区外的固定项（「等待中」）。[scrollKey] 为
+/// null 或内容不足五行时滚动区收缩到内容高度，不出滚动条（「沉淀」固定五行，
+/// 永不超出）。[keepChildrenWhenRailCollapsed] = true 的分区（「沉淀」）在侧栏
+/// 折叠态保留子项（44x44 图标块），只隐藏标题（UI-SHELL-4）；其余分区侧栏折叠
+/// 态整体隐藏。
 class _Section extends StatefulWidget {
   final bool railCollapsed;
   final String caption;
@@ -460,8 +461,14 @@ class _SectionState extends State<_Section> {
               ),
             if (widget.scrollKey != null)
               ConstrainedBox(
+                // 上限按内容行高算足 5 行（UI-SHELL-18）。现有滚动分区
+                // （清单视图、标签）的行都是二级 32 号行；38 号行的上限由
+                // 同一公式给出（4*42+38=206），出现 38 号行滚动分区时用它。
                 constraints: BoxConstraints(
-                  maxHeight: AppTokens.sidebarSectionMaxHeight,
+                  maxHeight: AppTokens.sidebarSectionMaxHeight(
+                    AppTokens.sidebarSubItemHeight,
+                    AppTokens.sidebarSubItemPitch,
+                  ),
                 ),
                 child: Scrollbar(
                   controller: _scrollController,

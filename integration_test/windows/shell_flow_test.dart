@@ -13,6 +13,8 @@
 // 注意：「UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠…」与「…内容区上限…」两条按
 // 文件顺序共享隔离库（前一条造 8 标签 + 8 清单视图），单独跑后一条会因缺前置数据失败；
 // 其余测试不依赖前置数据。
+import 'dart:convert' show jsonDecode;
+
 import 'package:flutter/material.dart' show Icon, Tooltip;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -652,6 +654,16 @@ void main() {
     return id;
   }
 
+  /// 二开隔离库按创建顺序取保存的清单视图 id（meta savedViews JSON 数组）。
+  Future<List<String>> savedViewIds() async {
+    final db = await openDb();
+    final raw = await db.metaGet('savedViews');
+    await db.close();
+    return (jsonDecode(raw!) as List)
+        .map((e) => (e as Map<String, Object?>)['id']! as String)
+        .toList();
+  }
+
   /// 滚内层分区滚动区（实机探针 2026-12-08：对内层 Scrollable 直接 drag
   /// 会滚内层、外层侧栏 ListView 不动；滚轮指针信号在实机 harness 里不生效）。
   Future<void> innerScroll(
@@ -955,21 +967,44 @@ void main() {
     await shot(tester, 'shell-08-sections-expanded-after-restart');
   });
 
-  testWidgets('UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：内容区上限：清单视图与标签滚动区 ≤160 能滚到最后、「等待中」固定在滚动区外，标签组可单独折叠', (
+  testWidgets('UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：内容区上限：滚动区按行高算足 5 行，不滚动时第 5 行完整可见第 6 行不可见、能滚到最后、「等待中」固定在滚动区外，标签组可单独折叠', (
     tester,
   ) async {
     await launchApp(tester);
     await settle(tester);
 
-    // 清单视图分区：滚动区高度 ≤ 160（5 行）；「等待中」在滚动区外。
+    // 清单视图分区：滚动区高度 = 按行高算足 5 行（4*34+32=168）；
+    // 不滚动时第 5 行（视图5）底边在滚动区内，第 6 行（视图6）不可见；
+    // 「等待中」固定在滚动区外。
     final savedScroll = find.byKey(const Key('sidebar-scroll-savedViews'));
     expect(savedScroll, findsOneWidget);
     final savedViewport = tester.getRect(savedScroll);
     expect(
       savedViewport.height,
-      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
-      reason: '内容区最高 5 行（160，AppTokens.sidebarSectionMaxHeight）',
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarSubItemHeight,
+        AppTokens.sidebarSubItemPitch,
+      ),
+      reason: 'UI-SHELL-18：内容区高度按行高算足 5 行（4*34+32=168）',
     );
+    final viewIds = await savedViewIds();
+    expect(viewIds, hasLength(8), reason: '前置：上一条测试保存了 8 个视图');
+    final row5 = tester.getRect(find.byKey(Key('saved-view-${viewIds[4]}')));
+    expect(
+      row5.bottom,
+      lessThanOrEqualTo(savedViewport.bottom),
+      reason: '不滚动时第 5 行（视图5）的底边在滚动区内',
+    );
+    final row6 = find.byKey(Key('saved-view-${viewIds[5]}'));
+    if (row6.evaluate().isEmpty) {
+      expect(row6, findsNothing, reason: '第 6 行（视图6）不可见：懒构建未挂树');
+    } else {
+      expect(
+        tester.getRect(row6).top,
+        greaterThanOrEqualTo(savedViewport.bottom),
+        reason: '第 6 行（视图6）不可见：行顶在滚动区底边之下',
+      );
+    }
     expect(
       find.descendant(
         of: savedScroll,
@@ -997,16 +1032,40 @@ void main() {
       reason: '分区内滚动不动「等待中」（固定在滚动区外）',
     );
 
-    // 标签分区：滚动区高度 ≤ 160；组可单独折叠，组行本身仍是筛选入口。
+    // 标签分区：同规则（显示顺序：组、c1..c6、#在家中、#在最后，
+    // 第 5 行是 c4、第 6 行是 c5）；组可单独折叠，组行本身仍是筛选入口。
     final tagsScroll = find.byKey(const Key('sidebar-scroll-tags'));
+    final tagsViewport = tester.getRect(tagsScroll);
     expect(
-      tester.getRect(tagsScroll).height,
-      lessThanOrEqualTo(AppTokens.sidebarSectionMaxHeight),
+      tagsViewport.height,
+      AppTokens.sidebarSectionMaxHeight(
+        AppTokens.sidebarSubItemHeight,
+        AppTokens.sidebarSubItemPitch,
+      ),
+      reason: '标签滚动区同样按行高算足 5 行（168）',
     );
     final groupId = await tagIdOf('工作');
     final childId = await tagIdOf('c1');
+    final c4Id = await tagIdOf('c4');
+    final c5Id = await tagIdOf('c5');
     expect(find.byKey(Key('sidebar-tag-$childId')), findsOneWidget,
         reason: '标签滚动区在顶部：子标签可见');
+    final tagRow5 = tester.getRect(find.byKey(Key('sidebar-tag-$c4Id')));
+    expect(
+      tagRow5.bottom,
+      lessThanOrEqualTo(tagsViewport.bottom),
+      reason: '不滚动时第 5 行（c4）的底边在滚动区内',
+    );
+    final tagRow6 = find.byKey(Key('sidebar-tag-$c5Id'));
+    if (tagRow6.evaluate().isEmpty) {
+      expect(tagRow6, findsNothing, reason: '第 6 行（c5）不可见：懒构建未挂树');
+    } else {
+      expect(
+        tester.getRect(tagRow6).top,
+        greaterThanOrEqualTo(tagsViewport.bottom),
+        reason: '第 6 行（c5）不可见：行顶在滚动区底边之下',
+      );
+    }
     await tapAndWait(tester, find.byKey(Key('sidebar-tag-toggle-$groupId')));
     await settle(tester);
     expect(find.byKey(Key('sidebar-tag-$childId')), findsNothing,
