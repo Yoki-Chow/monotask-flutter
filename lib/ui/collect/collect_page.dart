@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
+import '../../platform/app_log.dart';
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
 import '../shared/search_field.dart' show matchesQuery;
@@ -13,6 +15,11 @@ import '../tokens.dart';
 import 'capture_draft.dart';
 import 'inbox_row.dart';
 import 'judge_page.dart';
+
+/// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
+/// 与 StateError（库已关闭）。其余类型不接，上抛给全局钩子（#124）记 SEVERE。
+/// 用户看到加载失败态或重试 toast 的记 WARNING。
+final _log = Logger('ui.collect');
 
 /// 收集页（02-收集 5 个状态页 / collect.md）。
 /// 顶栏：标题 + 页内搜索（13-交互状态「浏览管理页统一 260px 页内检索框」）+「快速入口」
@@ -139,9 +146,14 @@ class _CollectPageState extends State<CollectPage> {
           });
         },
       );
-    } catch (e) {
+    } on SqliteException catch (e, s) {
       _loadError = e;
       _items = null;
+      _log.warning('收件箱列表建流失败，显示加载失败态', e, s);
+    } on StateError catch (e, s) {
+      _loadError = e;
+      _items = null;
+      _log.warning('收件箱列表建流失败，显示加载失败态', e, s);
     }
   }
 
@@ -177,7 +189,12 @@ class _CollectPageState extends State<CollectPage> {
         title: title,
         note: note.isEmpty ? null : note,
       );
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('收集条目写库失败，已弹重试提示', e, s);
+      _showSaveError(_submit);
+      return;
+    } on StateError catch (e, s) {
+      _log.warning('收集条目写库失败，已弹重试提示', e, s);
       _showSaveError(_submit);
       return;
     }

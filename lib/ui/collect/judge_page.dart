@@ -4,10 +4,12 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/services.dart' show TextInputAction;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
+import '../../platform/app_log.dart';
 import '../shared/controls.dart';
 import '../shared/dialogs.dart';
 import '../shared/page_header.dart';
@@ -18,6 +20,12 @@ import '../tokens.dart';
 import './judge_page_widgets.dart';
 import 'inbox_row.dart' show captureTimeLabel;
 import 'judge_guide.dart';
+
+/// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
+/// 与 StateError（TransitionService / TagService 的契约错误、库已关闭）。其余类型不接，
+/// 上抛给全局钩子（#124）记 SEVERE。用户看到加载失败态的记 WARNING；没有任何提示的
+/// 静默失败（卡片不动、标签没挂上、撤回栈不动、编辑没存）记 SEVERE。
+final _log = Logger('ui.judge');
 
 /// 判断页（03-判断 5 个状态页 / judge.md）：路由 judge，从收集页「开始判断」push 进入。
 /// 顶栏：标题 +「第 N 张 · 共 M 张」+ 进度条 + 顺序 LIFO / FIFO（持久化）+ 引导模式开关
@@ -124,9 +132,14 @@ class _JudgePageState extends State<JudgePage> {
         _queue = _lifo ? items : items.reversed.toList();
         _index = 0;
       });
-    } catch (e) {
+    } on SqliteException catch (e, s) {
       if (!mounted) return;
       setState(() => _loadError = e);
+      _log.warning('判断队列加载失败，显示加载失败态', e, s);
+    } on StateError catch (e, s) {
+      if (!mounted) return;
+      setState(() => _loadError = e);
+      _log.warning('判断队列加载失败，显示加载失败态', e, s);
     }
   }
 
@@ -156,7 +169,8 @@ class _JudgePageState extends State<JudgePage> {
   /// 归类「垃圾箱」先出确认对话框（UI-SHELL-15 / AC-JDG-7）：取消不过卡。
   Future<void> _confirm() async {
     final target = _choice;
-    if (target == null || (_mutexLocked && target is! ToAction && target is! ToWaiting)) {
+    if (target == null ||
+        (_mutexLocked && target is! ToAction && target is! ToWaiting)) {
       await _skip();
       return;
     }
@@ -197,8 +211,12 @@ class _JudgePageState extends State<JudgePage> {
       } else {
         await _ts.classify(item.id, target);
       }
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.severe('判断归类写库失败，卡片留在原地，用户可重试同一选择：${item.id}', e, s);
       return; // 落库失败不动队列，用户可重试同一选择
+    } on StateError catch (e, s) {
+      _log.severe('判断归类写库失败，卡片留在原地，用户可重试同一选择：${item.id}', e, s);
+      return;
     }
     // 标签挂载失败不阻断过卡：kind/status 已落库即是真相源，标签可重打。
     if (target is ToAction ||
@@ -208,7 +226,11 @@ class _JudgePageState extends State<JudgePage> {
         if (_selectedTags.isNotEmpty) {
           await _tagSvc.attachTags(item.id, _selectedTags.toList());
         }
-      } catch (_) {}
+      } on SqliteException catch (e, s) {
+        _log.severe('归类后挂标签失败，过卡不阻断：${item.id}', e, s);
+      } on StateError catch (e, s) {
+        _log.severe('归类后挂标签失败，过卡不阻断：${item.id}', e, s);
+      }
     }
     final tally = _tallyOf(target);
     setState(() {
@@ -251,7 +273,12 @@ class _JudgePageState extends State<JudgePage> {
     final last = _undo.removeLast();
     try {
       await _ts.toInbox(last.id);
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.severe('撤回上一张卡失败，撤回栈不动：${last.id}', e, s);
+      _undo.add(last);
+      return;
+    } on StateError catch (e, s) {
+      _log.severe('撤回上一张卡失败，撤回栈不动：${last.id}', e, s);
       _undo.add(last);
       return;
     }
@@ -338,7 +365,11 @@ class _JudgePageState extends State<JudgePage> {
       if (!mounted) return;
       final i = _queue?.indexWhere((q) => q.id == item.id) ?? -1;
       if (i >= 0) setState(() => _queue![i] = updated);
-    } catch (_) {}
+    } on SqliteException catch (e, s) {
+      _log.severe('判断页内联编辑写库失败，编辑未保存：${item.id}', e, s);
+    } on StateError catch (e, s) {
+      _log.severe('判断页内联编辑写库失败，编辑未保存：${item.id}', e, s);
+    }
   }
 
   // ---- 视图 ----
@@ -477,11 +508,7 @@ class _JudgePageState extends State<JudgePage> {
           ),
           gap,
           // 07 各页 1328,104/168「跳过」76x32：引导跳过放顶栏，语义同普通模式底部行。
-          TopBarButton(
-            keyName: 'judgeSkip',
-            label: '跳过',
-            onTap: _skip,
-          ),
+          TopBarButton(keyName: 'judgeSkip', label: '跳过', onTap: _skip),
         ],
         // 减压出口（UI-JDG-4）：设置开启且宽布局才显示。
         if (!_guide && _relief && layout == ShellLayout.wide) ...[

@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/platform/app_log.dart';
 import 'package:monotask/ui/actions/actions_page.dart';
+import 'package:monotask/ui/collect/judge_page.dart';
 import 'package:monotask/ui/theme.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' show ShadApp;
 import 'package:sqlite3/sqlite3.dart' as sq;
@@ -137,5 +138,69 @@ void main() {
     expect(record.message, contains('行动列表建流失败'));
     expect(record.error, isA<StateError>());
     await closeTestDb(tester, db);
+  });
+
+  testWidgets('判断页：快照加载抛 StateError，加载失败态不变且日志记下', (tester) async {
+    final db = AppDatabase.memory();
+    final records = captureLog();
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ShadApp(
+        theme: appThemeLight,
+        materialThemeBuilder: (_, theme) => applyAppFont(theme),
+        home: JudgePage(
+          db: db,
+          onExit: () {},
+          inboxSnapshotOverride: () async => throw StateError('db locked'),
+        ),
+      ),
+    );
+    await settle(tester);
+
+    expect(
+      find.byKey(const Key('state-error')),
+      findsOneWidget,
+      reason: '加载失败态与改前相同',
+    );
+    final record = records.single;
+    expect(record.loggerName, 'ui.judge');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('判断队列加载失败'));
+    expect(record.error, isA<StateError>());
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('收集页：收进收件箱写库失败，面板不收起、toast 不变且日志记下', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    await _pumpAt(tester, locked, '收集');
+    locked.lock();
+    final records = captureLog();
+
+    await tester.tap(find.byKey(const Key('expandCapture')));
+    await settle(tester);
+    await tester.enterText(find.byKey(const Key('titleField')), '写不进去的收集');
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('submitCapture')));
+    await settle(tester);
+
+    expect(find.text('保存失败'), findsOneWidget, reason: '用户看到的 toast 与改前相同');
+    expect(find.text('条目尚未写入收件箱，请重试'), findsOneWidget);
+    expect(
+      find.byKey(const Key('submitCapture')),
+      findsOneWidget,
+      reason: '面板保持展开，可重试',
+    );
+    final record = records.single;
+    expect(record.loggerName, 'ui.collect');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('收集条目写库失败'));
+    expect(record.error, isA<sq.SqliteException>());
+    expect(record.stackTrace.toString(), contains('_submit'));
+
+    locked.release();
+    await closeTestDb(tester, locked.db);
   });
 }
