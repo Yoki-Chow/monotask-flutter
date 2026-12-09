@@ -2,10 +2,13 @@ import 'package:flutter/material.dart' show Scrollbar;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
+import '../../db/app_database.dart';
 import '../tokens.dart';
+import 'app_router.dart';
 import 'sidebar_items.dart';
 
-/// sidebar.dart 拆出的分区组件：可折叠分区 SidebarSection、分区标题 SidebarSectionHeader。
+/// sidebar.dart 拆出的分区组件：可折叠分区 SidebarSection、分区标题 SidebarSectionHeader、
+/// 标签分区 SidebarTagSection。
 
 /// 分区（UI-SHELL-2 / UI-SHELL-18）：标题是折叠按钮（[titleKey] =
 /// `sidebar-section-<名>`），点标题展开或收起该分区，收起时只剩标题；折叠状态
@@ -167,6 +170,97 @@ class SidebarSectionHeader extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// 标签分区（UI-FLT-3 / UI-SHELL-18）：分组标题是折叠按钮；内容区滚动上限同
+/// 其他分区；组可单独折叠收起子标签（组行尾箭头，组行本身仍是筛选入口
+/// UX-FLT-2）。折叠状态只在本次运行内保持。
+class SidebarTagSection extends StatefulWidget {
+  final bool railCollapsed;
+  final AppDatabase db;
+  final AppRouter router;
+
+  const SidebarTagSection({
+    super.key,
+    required this.railCollapsed,
+    required this.db,
+    required this.router,
+  });
+
+  @override
+  State<SidebarTagSection> createState() => _SidebarTagSectionState();
+}
+
+class _SidebarTagSectionState extends State<SidebarTagSection> {
+  /// 收起的组 id 集合（组行箭头切换，UI-SHELL-18）。
+  final Set<String> _collapsedGroups = {};
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Tag>>(
+      stream: widget.db.watchTags(),
+      builder: (context, snapshot) {
+        final tags = (snapshot.data ?? const <Tag>[])
+            .where((t) => !t.deleted)
+            .toList();
+        final children = tags.where((t) => t.parentID != null).toList();
+        final roots = tags.where((t) => t.parentID == null).toList();
+        final router = widget.router;
+        return SidebarSection(
+          railCollapsed: widget.railCollapsed,
+          caption: '标签 · 两级分组',
+          titleKey: const Key('sidebar-section-tags'),
+          scrollKey: const Key('sidebar-scroll-tags'),
+          children: [
+            for (final root in roots) ...[
+              SidebarTagItem(
+                db: widget.db,
+                tag: root,
+                group: root.isGroup,
+                selected:
+                    router.current == AppRoute.actions &&
+                    router.arg is TagFilterArg &&
+                    (router.arg as TagFilterArg).tagID == root.id,
+                collapsed: widget.railCollapsed,
+                groupCollapsed: _collapsedGroups.contains(root.id),
+                onToggleGroup: root.isGroup
+                    ? () => setState(() {
+                          if (_collapsedGroups.contains(root.id)) {
+                            _collapsedGroups.remove(root.id);
+                          } else {
+                            _collapsedGroups.add(root.id);
+                          }
+                        })
+                    : null,
+                onTap: () => router.enter(
+                  AppRoute.actions,
+                  arg: TagFilterArg(root.id),
+                ),
+              ),
+              if (root.isGroup && !_collapsedGroups.contains(root.id))
+                for (final child in children)
+                  if (child.parentID == root.id)
+                    SidebarTagItem(
+                      db: widget.db,
+                      tag: child,
+                      group: false,
+                      child: true,
+                      selected:
+                          router.current == AppRoute.actions &&
+                          router.arg is TagFilterArg &&
+                          (router.arg as TagFilterArg).tagID == child.id,
+                      collapsed: widget.railCollapsed,
+                      onTap: () => router.enter(
+                        AppRoute.actions,
+                        arg: TagFilterArg(child.id),
+                      ),
+                    ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
