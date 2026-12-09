@@ -50,14 +50,14 @@ dependencies:
   shadcn_ui: ^0.58.0
   file_picker: ^13.3.2
   window_manager: ^0.5.2
-  # 到期提醒通知（review.md「到期提醒通知」）：local_notifier 基于 WinToast，
+  # 到期提醒通知：local_notifier 基于 WinToast，
   # setup 自建开始菜单快捷方式与 AUMID，未打包 exe 可弹通知、可接收点击回调。
   local_notifier: ^0.1.6
   # migration_backup.dart 直接 import（迁移备份的版本检查走 sqlite3 而不是文件头字节，
   # WAL 模式下 user_version 的写入可能还在 wal 里，读文件头会拿到旧值）。
   sqlite3: 3.5.2
   # platform/quick_entry_hotkey.dart 直接 import（全局快捷键 FFI：RegisterHotKey /
-  # message-only 窗口 / calloc，见 2026-12-07 方案实验，.trae/prompts/windows-code/05）。
+  # message-only 窗口 / calloc）。
   ffi: ^2.2.0
   # db/migration_backup.dart 直接 import（@visibleForTesting 标注测试注入拷贝的
   # 接缝；db 层不引 flutter/foundation，保持不依赖 Flutter）。
@@ -71,7 +71,7 @@ dev_dependencies:
     sdk: flutter
   # 注意：integration_test 在依赖里时，flutter build apk --debug 产物经 am start
   # 普通启动会在首个平台通道调用挂死（API 36 模拟器实测）；release 构建不含
-  # dev 依赖、不受影响。视觉/持久化取证走 release APK，见 verify-monotask-android。
+  # dev 依赖、不受影响。视觉与持久化取证用 release 构建。
   integration_test:
     sdk: flutter
 

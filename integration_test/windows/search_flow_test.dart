@@ -1,10 +1,9 @@
-// Windows 桌面端全局搜索页取证（P13 流程测试补全工作包）。
+// Windows 桌面端全局搜索页取证。
 // 覆盖判据：AC-SRCH-1 / UX-SRCH-2 / UI-SRCH-2 / UI-SRCH-7 / UI-SRCH-9（提交与无结果）、
 // AC-SRCH-2 / UX-SRCH-5 / UI-SRCH-4 / UI-SRCH-8（类型筛选）、AC-SRCH-3 / UX-SRCH-3/4 / UI-SRCH-3
 // （最近搜索与热门标签）、AC-SRCH-4 / UX-SRCH-6 / UI-SRCH-5（结果进详情，行上无直接操作）、
 // AC-SRCH-5（各页局部搜索）、UX-SRCH-1 / UX-SRCH-7 / UI-SRCH-1 / UI-SHELL-8（Ctrl+F 进出）。
-// 配方：.trae/skills/verify-monotask-windows/features/search.md。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module search
+// 运行：flutter test integration_test\windows\search_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,7 +88,7 @@ void main() {
   }
 
   Future<void> submitSearch(WidgetTester tester, String keyword) async {
-    // 实测（探针 transcript-.audit\evidence\_probe_search\20261207-112911）：第一次提交后
+    // 实测（2026-12-07 探针）：第一次提交后
     // IME client 不再挂在输入框上，直接 enterText 会写到空客户端（文本不变）。
     // 先点输入框拿回焦点再输入，才能替换关键词。
     await inputText(tester, 'search-input-globalSearch', keyword);
@@ -210,9 +209,9 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await settle(tester);
-    // 实测（探针 .audit\evidence\_probe_search\20261207-113255）：
-    // 「机」命中三条子行动（机型 / 机票 / 旧机），不命中「换新笔记本电脑」（标题无「机」字）；
-    // 地图配方写的「机 → 项目组有换新笔记本电脑」与实际不符，按实测改用「换新」查项目。
+    // 实测（2026-12-07 探针）：
+    // 「机」命中三条子行动（机型 / 机票 / 旧机），不命中「换新笔记本电脑」（标题无「机」字），
+    // 所以查项目用「换新」。
     await submitSearch(tester, '机');
     await waitFor(tester, inSearch(find.text('列出候选机型与评测')), reason: '「机」的结果渲染');
     expect(inSearch(find.text('换新笔记本电脑')), findsNothing);

@@ -1,8 +1,7 @@
-// Windows 桌面端回顾页取证（verify-monotask-windows 的主驱动面）。
-// 判据来源：docs/features/review.md（AC-REV-n）、docs/ux/review.md（UX-REV-n）、
-// docs/ui/windows/review.md（UI-REV-n）、docs/ui/windows/boxes.md（UI-BOX-5）、
-// docs/features/settings.md（AC-SET-3 / AC-SET-9 经到期提醒覆盖）。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module review
+// Windows 桌面端回顾页取证。
+// 覆盖的判据编号：AC-REV-n（行为）、UX-REV-n（流程与入口）、UI-REV-n（界面）、
+// UI-BOX-5、AC-SET-3 / AC-SET-9（经到期提醒覆盖）。
+// 运行：flutter test integration_test\windows\review_flow_test.dart -d windows，前置环境变量见 README「测试」。
 // 通知中心的真实呈现（横幅、操作中心、点通知进回顾）集成测试驱动不了：
 // 这里断言提交给通知通道的标题与正文，Release 人工点通知补全 UX-REV-8。
 import 'package:flutter/widgets.dart';

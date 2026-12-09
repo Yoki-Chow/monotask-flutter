@@ -1,11 +1,11 @@
-// Windows 桌面端筛选器取证（P12 剩余规格缺口工作包）。
+// Windows 桌面端筛选器取证。
 // 覆盖判据：AC-FLT-5 / UI-FLT-6（「显示已完成」开启出「已完成」组，completed 与
 // archived 都进组且按完成时间倒序）、AC-FLT-6（开关与项目子行动列表联动）、
 // AC-FLT-7 / UX-FLT-7 / UI-FLT-5（开关跨重启记忆、行动与项目读同一个值、轨道 38x22）、
 // UX-FLT-5 / UI-FLT-7 / UI-FLT-2 / UI-SHELL-2（侧栏「清单视图」分区常显内置「等待中」）、
 // AC-FLT-2 / UX-FLT-4（清单视图保存范围，切走再切回恢复）、AC-FLT-4（清空等待后内置项计数 0）、
 // UI-FLT-1 / UI-PRJ-2（标签下拉面板选中项高亮，项目页与行动页共用同款下拉控件）。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module filters
+// 运行：flutter test integration_test\windows\filters_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'dart:convert';
 
 import 'package:flutter/widgets.dart';

@@ -1,9 +1,9 @@
-// Windows 桌面端判断页取证（P6 删除确认工作包 + P12 剩余规格缺口条目 5）。
+// Windows 桌面端判断页取证。
 // 覆盖判据：AC-JDG-7（普通模式归类「垃圾箱」先出确认对话框）、
 // AC-JDG-10（引导终点「垃圾箱」先出确认对话框，取消不过审）、
 // AC-JDG-3 / UI-JDG-11（已挂项目的条目归类不提供「未来可能会 / 垃圾箱 / 项目」）。
-// 其余判断判据（五选分流、撤销、LIFO/FIFO、引导各分支等）的配方见地图 features/judge.md，尚未落地。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module judge
+// 其余判断判据（五选分流、撤销、LIFO/FIFO、引导各分支等）尚未落地。
+// 运行：flutter test integration_test\windows\judge_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

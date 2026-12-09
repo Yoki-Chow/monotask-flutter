@@ -1,9 +1,9 @@
-// Windows 桌面端归档页取证（P10 循环序列工作包）。
+// Windows 桌面端归档页取证。
 // 覆盖判据：AC-ARC-7（循环旧实例恢复的序列规则：序列末端可恢复、更早实例被拒、
 // 批量跳过并在结果里点名）、UX-ARC-7、UI-ARC-4（恢复控件禁用态 + 提示「已有后续实例」）、
 // UI-ARC-8（结果提示点名）。二开库断言后继实例 spawnedFromID 与回收站回滚。
-// 其余归档判据（检索、排序、懒加载等）的配方见地图 features/archive.md，尚未落地。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module archive
+// 其余归档判据（检索、排序、懒加载等）尚未落地。
+// 运行：flutter test integration_test\windows\archive_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/widgets.dart';
@@ -29,7 +29,7 @@ void main() {
     expect(find.byKey(const Key('route-actions')), findsOneWidget);
   }
 
-  /// 归档入口序列（地图 archive.md：侧栏「沉淀」分区的「归档」）。
+  /// 归档入口序列（侧栏「沉淀」分区的「归档」）。
   Future<void> openArchive(WidgetTester tester) async {
     await tapAndWait(tester, find.byKey(const Key('nav-archive')));
     await settle(tester);

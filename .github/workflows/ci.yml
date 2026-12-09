@@ -78,7 +78,7 @@ jobs:
           path: test/golden/goldens/*.failed.png
           if-no-files-found: ignore
 
-  # 分支名、每个提交的标题、PR 标题 type 与分支前缀是否一致。规则见 monotask-spec 仓库的 .trae/rules/gitlab-workflow.md。
+  # 分支名、每个提交的标题、PR 标题 type 与分支前缀是否一致。规则见 README「参与开发」。
   # 检查脚本是 tools/check-git-flow.ps1，本地用同一条命令：tools\check-git-flow.ps1 -PullRequest <号>
   git-flow:
     name: git-flow
@@ -97,7 +97,7 @@ jobs:
         run: tools/check-git-flow.ps1 -PullRequest ${{ github.event.pull_request.number }} -Repo ${{ github.repository }}
 
   # 依赖方向守卫：db/domain/platform/notifications 不得 import ui/，ui/<feature> 不得 import 另一功能目录。
-  # 原则全文在 monotask-spec 仓库的 .trae/skills/principle-dependency-direction。
+  # 规则说明见 tools/check-dependency-direction.ps1 文件头。
   dependency-direction:
     name: dependency-direction
     runs-on: windows-latest

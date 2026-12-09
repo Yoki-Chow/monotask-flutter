@@ -44,7 +44,7 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
-# Flutter 自动生成的插件注册物（flutter pub get 会重建，不入库；原 mono 仓的 app/flutter/ 前缀改为仓库根相对）
+# Flutter 自动生成的插件注册物（flutter pub get 会重建，不入库）
 windows/flutter/generated_plugin_registrant.cc
 windows/flutter/generated_plugin_registrant.h
 windows/flutter/generated_plugins.cmake

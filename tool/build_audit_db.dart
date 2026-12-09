@@ -3,7 +3,7 @@
 // 源库不改动；目标库总是被源库覆盖后重建。源库本身已是扩充库（带
 // auditExpanded 标记）时只拷贝不再扩充，避免叠加。
 //
-// 用法（app/flutter 下）：
+// 用法（仓库根目录下）：
 //   dart run tool/build_audit_db.dart --from <源库> --to <目标库>
 // Windows 上 sqlite3.dll 需在 PATH（如 build\windows\x64\runner\Debug）。
 import 'dart:convert';

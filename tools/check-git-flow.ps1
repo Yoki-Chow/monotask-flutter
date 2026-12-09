@@ -1,5 +1,5 @@
-# Checks one pull request against the branch and commit rules in
-# .trae/rules/gitlab-workflow.md.
+# Checks one pull request against the branch and commit rules in README.md
+# (section 参与开发).
 #
 # Run the same command locally and in CI:
 #
@@ -8,7 +8,7 @@
 # Exit codes: 0 = the pull request complies, 1 = at least one violation, 2 = the pull request could not be read.
 param(
     [Parameter(Mandatory = $true)][int]$PullRequest,
-    [string]$Repo = 'Yoki-Chow/monotask'
+    [string]$Repo = 'Yoki-Chow/monotask-flutter'
 )
 
 $ErrorActionPreference = 'Stop'

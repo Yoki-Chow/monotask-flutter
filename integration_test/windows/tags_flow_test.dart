@@ -1,9 +1,9 @@
-// Windows 桌面端标签取证（P12 剩余规格缺口条目 6）。
+// Windows 桌面端标签取证。
 // 覆盖判据：UI-TAG-1（选择标签弹窗已选 badge 点按移除）、
 // UI-TAG-3（设置「标签管理」组行加粗）、
 // UI-TAG-5（行动行尾子标签 chip 与项目行元信息的 `#组名/标签名` 全路径）。
-// 其余标签判据（判断中打标签、重命名、删除、导出等）的配方见地图 features/tags.md，尚未落地。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module tags
+// 其余标签判据（判断中打标签、重命名、删除、导出等）尚未落地。
+// 运行：flutter test integration_test\windows\tags_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/domain/enums.dart';
