@@ -39,6 +39,12 @@ Future<void> main(List<String> args) async {
   // 不进用户真实数据目录。debug 另回控制台，release 只写文件。
   AppLog.open(logDir: AppLog.logDirFor(dbFile), console: kDebugMode);
   final log = Logger('startup');
+  // 健康启动也留下一行：没有失败时四个启动步骤与三个钩子都不写字，日志文件不会出现，
+  // 排查时就无从确认日志到底通没通。只记模式与是否隔离，不记路径。
+  log.info(
+    '应用启动（${kDebugMode ? 'debug' : 'release'}'
+    '${override == null ? '' : '，--db= 隔离库'}）',
+  );
   installErrorHooks(log);
   await runGuarded(() => _startApp(dbFile: dbFile, log: log), log);
 }
