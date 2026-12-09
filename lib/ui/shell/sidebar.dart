@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart' show Scrollbar, Tooltip;
+import 'package:flutter/material.dart' show Scrollbar;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
@@ -6,6 +6,7 @@ import '../../db/app_database.dart';
 import '../tokens.dart';
 import 'app_router.dart';
 import 'saved_views.dart';
+import 'sidebar_items.dart';
 import 'sidebar_status.dart';
 
 /// 侧栏（UI-SHELL-2，2026-12-07 改版）：一级项 行动 / 项目 / 收集（带计数）
@@ -105,7 +106,7 @@ class Sidebar extends StatelessWidget {
                         padding: EdgeInsets.only(
                           bottom: wide ? AppTokens.space1 : 10,
                         ),
-                        child: _SidebarItem(
+                        child: SidebarItem(
                           key: Key('nav-item-$i'),
                           icon: dest.icon,
                           label: dest.label,
@@ -135,7 +136,7 @@ class Sidebar extends StatelessWidget {
                         titleKey: const Key('sidebar-section-savedViews'),
                         scrollKey: const Key('sidebar-scroll-savedViews'),
                         pinned: [
-                          _SidebarItem(
+                          SidebarItem(
                             key: const Key('saved-view-waiting'),
                             icon: LucideIcons.hourglass,
                             label: '等待中',
@@ -159,7 +160,7 @@ class Sidebar extends StatelessWidget {
                         ],
                         children: [
                           for (final view in savedViews.views)
-                            _SidebarItem(
+                            SidebarItem(
                               key: Key('saved-view-${view.id}'),
                               icon: LucideIcons.list,
                               label: view.name,
@@ -188,7 +189,7 @@ class Sidebar extends StatelessWidget {
                       keepChildrenWhenRailCollapsed: true,
                       children: [
                         for (final dest in _boxesItems)
-                          _SidebarItem(
+                          SidebarItem(
                             key: Key('nav-${dest.route.name}'),
                             icon: dest.icon,
                             label: dest.label,
@@ -226,7 +227,7 @@ class Sidebar extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _SidebarItem(
+                    SidebarItem(
                       key: const Key('nav-item-3'),
                       icon: LucideIcons.settings,
                       label: '设置',
@@ -411,7 +412,7 @@ class _SectionState extends State<_Section> {
 }
 
 /// 分区标题折叠按钮（UI-SHELL-18）：fs=12 粗体 textFaint，20 高，悬停底
-/// surfaceHigh（_HoverTile 语义为 button）。
+/// surfaceHigh（SidebarHoverTile 语义为 button）。
 class _SectionHeader extends StatelessWidget {
   final String caption;
   final VoidCallback onTap;
@@ -423,7 +424,7 @@ class _SectionHeader extends StatelessWidget {
     final theme = ShadTheme.of(context);
     return SizedBox(
       height: 20,
-      child: _HoverTile(
+      child: SidebarHoverTile(
         selected: false,
         onTap: onTap,
         semanticsLabel: caption,
@@ -534,95 +535,6 @@ class _TagSectionState extends State<_TagSection> {
   }
 }
 
-/// 侧栏项：一级 38 高（节距 42），二级 32 高（节距 34）；选中底 accentSoft、
-/// 文字与图标 accent；计数 12 号 textFaint（选中时 accent）。
-class _SidebarItem extends StatelessWidget {
-  final IconData icon;
-  final String label;
-  final bool selected;
-  final bool collapsed;
-  final bool sub;
-  final Widget? count;
-  final VoidCallback onTap;
-
-  const _SidebarItem({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.selected,
-    required this.collapsed,
-    required this.onTap,
-    this.sub = false,
-    this.count,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final colors = theme.colorScheme;
-    final fg = selected ? colors.primary : colors.foreground;
-    final iconColor = selected ? colors.primary : colors.mutedForeground;
-    if (collapsed) {
-      // 01-行动-p01：块 44x44、圆角 12；计数药丸贴块右上并外扩 4（rail 内 x 36..58）。
-      return SizedBox(
-        height: 44,
-        child: Tooltip(
-          message: label,
-          waitDuration: const Duration(milliseconds: 300),
-          child: _HoverTile(
-            selected: selected,
-            radius: 12,
-            onTap: onTap,
-            semanticsLabel: label,
-            child: Stack(
-              alignment: Alignment.center,
-              clipBehavior: Clip.none,
-              children: [
-                Icon(icon, size: 20, color: iconColor),
-                if (count != null) Positioned(top: 2, right: -4, child: count!),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-    return SizedBox(
-      height: sub
-          ? AppTokens.sidebarSubItemHeight
-          : AppTokens.sidebarItemHeight,
-      child: _HoverTile(
-        selected: selected,
-        onTap: onTap,
-        semanticsLabel: label,
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: sub ? 12 : AppTokens.space3,
-            right: AppTokens.space3,
-          ),
-          child: Row(
-            children: [
-              Icon(icon, size: sub ? 14 : 16, color: iconColor),
-              const SizedBox(width: AppTokens.space2),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.p.copyWith(
-                    color: fg,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-              ?count,
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 标签项：组 / 独立标签显示 `#名`（14/600 text），组内子标签缩进 22 显示名（14/400 textSub）。
 /// 组行带折叠箭头（[onToggleGroup] 非空）：点箭头收起 / 展开该组的子标签
 /// （UI-SHELL-18），点行其余部分仍是筛选入口（UX-FLT-2）。
@@ -659,7 +571,7 @@ class _TagItem extends StatelessWidget {
     final label = child ? tag.name : '#${tag.name}';
     return SizedBox(
       height: AppTokens.sidebarSubItemHeight,
-      child: _HoverTile(
+      child: SidebarHoverTile(
         key: Key('sidebar-tag-${tag.id}'),
         selected: selected,
         onTap: onTap,
@@ -706,66 +618,6 @@ class _TagItem extends StatelessWidget {
                 ),
               SidebarTagCount(db: db, tagID: tag.id),
             ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 侧栏可点击行：选中底 accentSoft，悬停底 surfaceHigh，圆角 4（折叠态 12）。
-/// 语义为 button + selected + 名称（audit C2：UIA 树里原是裸 text 节点）。
-/// 不用 InkWell：壳层树里没有 Material 祖先。
-class _HoverTile extends StatefulWidget {
-  final bool selected;
-  final VoidCallback onTap;
-  final Widget child;
-  final double? radius;
-  final String? semanticsLabel;
-
-  const _HoverTile({
-    super.key,
-    required this.selected,
-    required this.onTap,
-    required this.child,
-    this.radius,
-    this.semanticsLabel,
-  });
-
-  @override
-  State<_HoverTile> createState() => _HoverTileState();
-}
-
-class _HoverTileState extends State<_HoverTile> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = ShadTheme.of(context).colorScheme;
-    final bg = widget.selected
-        ? colors.accent
-        : (_hovered
-              ? colors.custom['surfaceHigh']
-              : colors.background.withValues(alpha: 0));
-    return Semantics(
-      button: true,
-      selected: widget.selected,
-      label: widget.semanticsLabel,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: Container(
-            decoration: BoxDecoration(
-              color: bg,
-              borderRadius: BorderRadius.all(
-                Radius.circular(widget.radius ?? AppTokens.radiusControl),
-              ),
-            ),
-            child: widget.child,
           ),
         ),
       ),
