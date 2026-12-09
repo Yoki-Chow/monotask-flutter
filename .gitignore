@@ -43,3 +43,14 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Flutter 自动生成的插件注册物（flutter pub get 会重建，不入库；原 mono 仓的 app/flutter/ 前缀改为仓库根相对）
+windows/flutter/generated_plugin_registrant.cc
+windows/flutter/generated_plugin_registrant.h
+windows/flutter/generated_plugins.cmake
+
+# golden 比对失败时的实际输出（flutter test --update-goldens 更新基线后消失）
+test/golden/goldens/*.failed.png
+
+# git worktree 检出目录（并行工作用，不入库）
+/.worktrees/
