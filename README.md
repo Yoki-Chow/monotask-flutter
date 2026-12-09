@@ -25,3 +25,5 @@ CI 作业：analyze、test、golden（informational）、git-flow、dependency-d
 ## 许可
 
 MIT，见 [LICENSE](LICENSE)。
+
+拆分冒烟：本行由 PR chore/7-pipeline-smoke 加入，验证流水线与必需检查。
