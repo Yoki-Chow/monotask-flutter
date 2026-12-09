@@ -6,14 +6,13 @@ import '../db/app_database.dart';
 import 'app_clock.dart';
 import 'review_cycle.dart';
 
-/// 到期提醒通知（docs/features/review.md「到期提醒通知」、AC-REV-1 / AC-REV-3 /
-/// AC-SET-3 / AC-SET-9、UI-REV-10）：
+/// 到期提醒通知（AC-REV-1 / AC-REV-3 / AC-SET-3 / AC-SET-9、UI-REV-10）：
 /// - 提醒开启且已到下次回顾时间就提醒一次；下次回顾时间 = 上次回顾日期 +
 ///   周期天数的 09:00（与回顾页「下次回顾」同一个值，物化在 `reviewNextAt`）。
 /// - 到期后没完成回顾，之后每个自然日的 9:00 起再提醒一次，当天不重复。
 /// - 到点时 App 没在运行，之后的首次启动补发（已发过则等到当天 9:00）。
 /// - 完成回顾后按新的上次回顾时间重新计算；从未回顾与提醒关闭都不发。
-/// 通知内容见 docs/ui/windows/review.md UI-REV-10：标题「该回顾了」，
+/// 通知内容（UI-REV-10）：标题「该回顾了」，
 /// 正文「上次回顾 N 天前 · 点击开始回顾」。
 /// 通知点击后的壳层动作（窗口到前台并进入回顾整页，UX-REV-8）由 AppShell
 /// 挂载时注入 [onReviewNotificationActivated]；壳层不在（测试装配）时为 null。

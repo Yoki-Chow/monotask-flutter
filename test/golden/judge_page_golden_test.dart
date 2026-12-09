@@ -7,7 +7,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 判断页 golden，对照 design/pages/03-判断（浅色）与 12-深色主题-p02（深色）：
+/// 判断页 golden，对照设计稿 03-判断（浅色）与 12-深色主题-p02（深色）：
 /// 第 3 张 · 共 6 张，卡片「奇怪的报错：hydronic 管路冲突」+ 描述，「行动」行选中。
 /// 队列按 updatedAt 倒序，前两张（墨盒 11:30、gh-cli 10:40）跳过后到达设计稿的第三张。
 void main() {

@@ -8,8 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 /// 「快速入口」全局快捷键（UX-COL-2 / AC-COL-7 / AC-SET-7、8 / UI-SET-11、12）。
 ///
-/// 2026-12-07 三方案实验（证据 `.audit\evidence\_probe_hotkey\` 与
-/// `.audit\evidence\_probe_ffi\`）后选自实现 FFI：
+/// 2026-12-07 三方案实验后选自实现 FFI：
 /// - `hotkey_manager` 0.2.3：被占用组合的 register 静默成功（Windows 插件不检查
 ///   RegisterHotKey 返回值），AC-SET-8 的「提示已被占用」无法实现；其余
 ///   （空闲组合注册、注销干净、post WM_HOTKEY 后三态到前台）都通过。
@@ -33,10 +32,10 @@ class QuickEntryHotkey {
   /// App 全局单例（main.dart enable 并按 local_meta 落地当前组合）。
   static final QuickEntryHotkey instance = QuickEntryHotkey();
 
-  /// 默认组合 Ctrl+Alt+Space（docs/features/settings.md shortcuts）。
+  /// 默认组合 Ctrl+Alt+Space。
   static const defaultComboEncoded = 'ctrl+alt+space';
 
-  /// local_meta 的键（组合存 local_meta，工作包 05）。
+  /// local_meta 的键（组合存 local_meta）。
   static const metaKey = 'quickEntryHotkey';
 
   bool _enabled = false;

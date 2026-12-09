@@ -10,7 +10,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 import '../ui_test_support.dart' show pinItemOrder;
 import 'golden_support.dart';
 
-/// 行动页 golden，对照 design/pages/01-行动（浅色）与 12-深色主题-p00（深色，
+/// 行动页 golden，对照设计稿 01-行动（浅色）与 12-深色主题-p00（深色，
 /// 布局同浅色、色板反转）。数据按设计稿造同构的 8 条：
 /// 今天 3（含说明 / 项目 / 循环 / 时间 chip）、明天 1、以后 2、等待中 2。
 /// 多选 / 空态等变体不再单独出图（shared_components 已覆盖状态组件）。

@@ -10,7 +10,7 @@ import 'package:monotask/main.dart';
 
 import 'golden_support.dart';
 
-/// 项目页 golden，对照 design/pages/04-项目（浅色整窗 1440x900）与
+/// 项目页 golden，对照设计稿 04-项目（浅色整窗 1440x900）与
 /// 12-深色主题-p03（深色）。项目卡列表（选中行 accentSoft）+ 子行动卡
 /// （完成圈 / 今天 20:00）+ 右栏详情。预计日期用固定远期 2027-03-01
 /// （scheduleLabel 渲染「2027年3月1日」，不随运行日漂移）。

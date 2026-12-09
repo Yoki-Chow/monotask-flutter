@@ -10,7 +10,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 import 'golden_support.dart';
 
 /// 共享组件画廊的浅 / 深色 golden。基线在本机用 `flutter test --update-goldens
-/// test/golden` 生成，与 design/pages 的 2x PNG 并排人工对照；之后每次改动跑比对。
+/// test/golden` 生成，与设计稿的 2x PNG 并排人工对照；之后每次改动跑比对。
 void main() {
   Future<void> shoot(
     WidgetTester tester,

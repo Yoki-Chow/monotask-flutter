@@ -15,7 +15,7 @@ Future<void> _copyToTemp(File source, File tempTarget) =>
 @visibleForTesting
 typedef BackupFileCopy = Future<void> Function(File source, File tempTarget);
 
-/// 迁移前备份（docs/features/data-sync.md「迁移」）：库版本低于当前
+/// 迁移前备份：库版本低于当前
 /// schemaVersion 时，先把数据库文件复制成带时间戳的备份，成功才迁移；
 /// 备份或版本读取失败时抛出，调用方不得继续迁移。
 ///

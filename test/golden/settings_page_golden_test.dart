@@ -7,7 +7,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 设置页浅色 golden，对照 design/pages/06-设置 方案 B（内容区 1196x860）：
+/// 设置页浅色 golden，对照设计稿 06-设置 方案 B（内容区 1196x860）：
 /// 分区（外观 / 收集 / 回顾与归档 / 数据与导出 / 通用）+ 行（标签左、控件右）。
 /// 标签管理区随 PR12 复核补齐。
 void main() {

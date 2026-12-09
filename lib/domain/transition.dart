@@ -46,7 +46,7 @@ class ToTrash extends ClassifyTarget {
   const ToTrash();
 }
 
-/// 状态迁移单点收敛：UI 各处发起的同类迁移走同一入口（contracts/schema.md）。
+/// 状态迁移单点收敛：UI 各处发起的同类迁移走同一入口。
 /// 每次迁移在事务内落库并打 hlc + updatedAt。
 class TransitionService {
   final AppDatabase db;

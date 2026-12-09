@@ -6,7 +6,7 @@ import 'package:monotask/ui/theme.dart';
 import 'package:monotask/ui/tokens.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
 
-/// 设计 token 回归。期望值全部来自 design/pages/ 的 drawio XML
+/// 设计 token 回归。期望值全部来自设计稿的 drawio XML
 /// （色板：00-总览；字阶 / 圆角 / 开关规格：13-交互状态；深色：12-深色主题）。
 /// 任何一处改动都意味着偏离设计稿，需同步改设计稿或在此说明。
 void main() {

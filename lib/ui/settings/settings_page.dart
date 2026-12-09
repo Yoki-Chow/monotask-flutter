@@ -24,7 +24,7 @@ import 'tag_management_card.dart';
 /// 上抛给全局钩子（#124）记 SEVERE。用户看到错误 toast 与重试，记 WARNING。
 final _log = Logger('ui.settings');
 
-/// 设置页（docs/ui/windows/settings.md 两栏方案）：左分类栏宽 268（UI-SET-1），
+/// 设置页（两栏方案）：左分类栏宽 268（UI-SET-1），
 /// 栏顶「← 返回」加搜索框（UI-SET-13），搜索把分类列表换成「分类 › 条目」结果
 /// （UI-SET-14），回车或点选切到该分类并把匹配行定位到内容区顶部（UX-SET-11），
 /// 清空恢复分类列表（AC-SET-11），无结果显示「没有匹配的设置」（UI-SET-19）。
@@ -32,7 +32,7 @@ final _log = Logger('ui.settings');
 /// 圆角 12）内的 70 高行（UI-SET-16/17）；「回顾与归档」用组标签分卡（UI-SET-18）。
 /// 写入失败（UI-SET-7）右下角错误 toast +「修改暂存在内存中」+ 重试；
 /// 重试成功后落库并撤 toast。开关开启色用 accent（2026-12-07 已确认）。
-/// 回顾提醒的「送达」阻塞在 Windows 通知通道（见 DECISIONS.md），本期只落开关。
+/// 回顾提醒的「送达」阻塞在 Windows 通知通道，本期只落开关。
 
 /// 行说明文案（UI-SET-17 说明位与搜索登记共用同一份）。
 const _hintContinuousCapture = '开启后提交不收起面板，清空字段继续录入';
@@ -74,7 +74,7 @@ class _CategorySpec {
   const _CategorySpec(this.id, this.label, this.icon);
 }
 
-/// 快捷键只在 Windows 与 Mac 渲染（UI-SET-1 / features/settings.md Gotchas）。
+/// 快捷键只在 Windows 与 Mac 渲染（UI-SET-1）。
 bool get shortcutsSupported =>
     Platform.isWindows || Platform.isMacOS;
 
@@ -149,7 +149,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   QuickEntryHotkey get _hotkey => widget.hotkey ?? QuickEntryHotkey.instance;
 
-  /// 每次进入设置落在外观（features/settings.md 导航与搜索）。
+  /// 每次进入设置落在外观。
   SettingsCategoryId _selected = SettingsCategoryId.appearance;
 
   /// 搜索（UI-SET-14）：查询词非空时分类列表换成匹配条目。
@@ -967,7 +967,7 @@ class _SettingsPageState extends State<SettingsPage> {
 
   /// 开关：样式沿用设计系统（轨道 38x22），开启色用全局主题的 primary，
   /// 与行动页「显示已完成」开关相同
-  /// （docs/ui/windows/settings.md 第 49 行、design-system.md 开关，2026-12-07）。
+  /// （开关规格沿用设计系统，2026-12-07）。
   Widget _appSwitch({
     required String keyName,
     required bool value,

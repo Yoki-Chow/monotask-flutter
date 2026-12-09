@@ -1,5 +1,5 @@
-/// 回顾周期口径（docs/features/review.md「到期提醒通知」、docs/ui/windows/review.md
-/// UI-REV-2 / UI-BOX-5）：下次回顾时间 = 上次回顾日期 + 周期天数，当天 09:00，
+/// 回顾周期口径（回顾页与到期提醒通知共用，UI-REV-2 / UI-BOX-5）：
+/// 下次回顾时间 = 上次回顾日期 + 周期天数，当天 09:00，
 /// 与回顾页显示的「下次回顾」是同一个值。
 /// meta 键：`reviewCycleDays`（1 / 3 / 7 / 30）、`reviewLastAt`、`reviewNextAt`。
 const defaultReviewCycleDays = 7;

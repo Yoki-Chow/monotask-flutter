@@ -48,7 +48,7 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 3) {
         // v3：task_items 补 spawnedFromID / archivedAt / statusBeforeTrash
-        // （见 contracts/schema.md，2026-12-07 已确认）。旧数据三列为空；
+        // （2026-12-07 已确认）。旧数据三列为空；
         // 升级前备份已在 main() 落盘（migration_backup.dart），到这里才动库。
         await m.addColumn(taskItems, taskItems.spawnedFromID);
         await m.addColumn(taskItems, taskItems.archivedAt);
@@ -179,7 +179,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// 按标签筛选行动（tags.md filtering）：命中 = 直接挂标签 ∪ 父项目挂标签
-  /// （项目即标签的归集语义，见 DECISIONS.md 2026-11-09）。
+  /// （项目即标签的归集语义，2026-11-09 决策）。
   /// tagIDs 为组筛选时由 TagService.filterTagIDs 展开为「组 ∪ 子标签」。
   Stream<List<TaskItem>> watchActionsTagged(Set<String> tagIDs) {
     final directTagged = existsQuery(

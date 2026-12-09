@@ -13,7 +13,7 @@ import 'golden_support.dart';
 /// 汇总页后，本文件改渲染新的「未来可能会」独立页面（侧栏「沉淀」分区入口）。
 /// 注意：goldens/boxes_page.{light,dark}.png 基线画的是已取消的旧汇总页，
 /// 页面按文档改动后这里预期 FAIL（.failed.png 落源码树与证据目录）；
-/// 重录基线由审核工人按 docs/ui/windows/boxes.md 截图验证通过后手动执行。
+/// 重录基线在人工对照界面确认无误后手动执行。
 void main() {
   Future<void> shoot(WidgetTester tester, bool dark) async {
     final db = AppDatabase.memory();
