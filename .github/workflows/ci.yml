@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+# 同一分支或 PR 的新提交到来时，取消还没跑完的上一次
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.44.2
+
+# 仓库的对象格式是 SHA-256。actions/checkout 要用 v7 及以上：v4 按 SHA-1 初始化仓库，fetch 时报 mismatched algorithms。
+jobs:
+  analyze:
+    name: analyze
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Static analysis
+        run: dart analyze
+
+  test:
+    name: test
+    runs-on: windows-latest
+    needs: analyze
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      # 只跑 test\ 顶层的测试文件。test\golden 是像素基线比对，字体与抗锯齿在别的机器上会差几个像素，单独放到 golden 作业里。
+      - name: Host tests
+        run: |
+          $files = Get-ChildItem test -Filter *_test.dart -File | ForEach-Object { $_.FullName }
+          flutter test @files
+
+  golden:
+    name: golden (informational)
+    runs-on: windows-latest
+    needs: analyze
+    # 基线是在开发机上录的，流水线机器上的字体渲染可能不同：先只出报告，不卡合并。
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Golden tests
+        run: flutter test test/golden
+      - name: Upload golden diffs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-failed
+          path: test/golden/goldens/*.failed.png
+          if-no-files-found: ignore
+
+  # 分支名、每个提交的标题、PR 标题 type 与分支前缀是否一致。规则见 monotask-spec 仓库的 .trae/rules/gitlab-workflow.md。
+  # 检查脚本是 tools/check-git-flow.ps1，本地用同一条命令：tools\check-git-flow.ps1 -PullRequest <号>
+  git-flow:
+    name: git-flow
+    if: github.event_name == 'pull_request'
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check branch, commits and pull request title
+        shell: pwsh
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: tools/check-git-flow.ps1 -PullRequest ${{ github.event.pull_request.number }} -Repo ${{ github.repository }}
+
+  # 依赖方向守卫：db/domain/platform/notifications 不得 import ui/，ui/<feature> 不得 import 另一功能目录。
+  # 原则全文在 monotask-spec 仓库的 .trae/skills/principle-dependency-direction。
+  dependency-direction:
+    name: dependency-direction
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Dependency direction check
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File "${{ github.workspace }}\tools\check-dependency-direction.ps1" -RepoRoot "${{ github.workspace }}"
