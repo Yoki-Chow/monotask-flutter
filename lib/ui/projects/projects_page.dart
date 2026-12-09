@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
+import '../../platform/app_log.dart';
 import '../shared/controls.dart';
 import '../shared/page_header.dart';
 import '../shared/states.dart';
@@ -14,6 +16,11 @@ import '../shared/tag_picker.dart';
 import '../shell/shell_scope.dart';
 import '../tokens.dart';
 import './project_rows.dart';
+
+/// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
+/// 与 StateError（TransitionService 的契约错误、库已关闭）。其余类型不接，上抛给全局
+/// 钩子（#124）记 SEVERE。三处都有重试 toast，记 WARNING。
+final _log = Logger('ui.projects');
 
 /// 撤销窗口内的一条子行动完成（projects.md 子行动完成：与行动 complete-hold 同规则）：
 /// 只改界面不写库，3 秒计时到提交点才落库。撤销 = 取消计时并丢弃，行回未完成，
@@ -106,7 +113,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
     setState(() => _showCompleted = value);
     try {
       await widget.db.metaSet('showCompleted', value ? '1' : '0');
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('保存「显示已完成」开关失败，已弹重试提示', e, s);
+      _showSaveError(() => _toggleShowCompleted(value));
+    } on StateError catch (e, s) {
+      _log.warning('保存「显示已完成」开关失败，已弹重试提示', e, s);
       _showSaveError(() => _toggleShowCompleted(value));
     }
   }
@@ -200,7 +211,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
     try {
       await _completeChild(id);
       if (mounted) setState(() => _pending.remove(id));
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('子行动完成在提交点写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _commitHold(id));
+    } on StateError catch (e, s) {
+      _log.warning('子行动完成在提交点写库失败，已弹重试提示：$id', e, s);
       _showSaveError(() => _commitHold(id));
     }
   }
@@ -249,7 +264,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
       } else {
         await _ts.undoComplete(id);
       }
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('撤销子行动完成写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _undoSettled(id));
+    } on StateError catch (e, s) {
+      _log.warning('撤销子行动完成写库失败，已弹重试提示：$id', e, s);
       _showSaveError(() => _undoSettled(id));
     }
   }

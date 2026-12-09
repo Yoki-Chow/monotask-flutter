@@ -3,17 +3,24 @@ import 'dart:async';
 import 'package:flutter/material.dart' show Tooltip;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/transition.dart';
+import '../../platform/app_log.dart';
 import '../shared/controls.dart';
 import '../shared/format.dart';
 import '../shared/page_header.dart';
 import '../shared/search_field.dart';
 import '../shared/states.dart';
 import '../tokens.dart';
+
+/// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
+/// 与 StateError（TransitionService 的契约错误、库已关闭）。其余类型不接，上抛给全局
+/// 钩子（#124）记 SEVERE。两处都把条目列进「未能恢复」的结果提示，记 WARNING。
+final _log = Logger('ui.archive');
 
 /// 归档排序（archive.md sort，持久化 local_meta.archiveSort，判据 3）。
 enum ArchiveSort { timeDesc, timeAsc, nameDesc, nameAsc }
@@ -120,8 +127,13 @@ class _ArchivePageState extends State<ArchivePage> {
           skipped.add(item.title);
           continue;
         }
-      } catch (_) {
+      } on SqliteException catch (e, s) {
         skipped.add(item.title);
+        _log.warning('判断条目能否恢复时读库失败，按不可恢复跳过：${item.title}', e, s);
+        continue;
+      } on StateError catch (e, s) {
+        skipped.add(item.title);
+        _log.warning('判断条目能否恢复时读库失败，按不可恢复跳过：${item.title}', e, s);
         continue;
       }
       restoreables.add(item);
@@ -131,8 +143,12 @@ class _ArchivePageState extends State<ArchivePage> {
       try {
         await _ts.restore(item.id);
         restored++;
-      } catch (_) {
+      } on SqliteException catch (e, s) {
         skipped.add(item.title);
+        _log.warning('恢复条目失败，已在结果里点名：${item.title}', e, s);
+      } on StateError catch (e, s) {
+        skipped.add(item.title);
+        _log.warning('恢复条目失败，已在结果里点名：${item.title}', e, s);
       }
     }
     if (!mounted) return;

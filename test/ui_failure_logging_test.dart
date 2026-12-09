@@ -10,6 +10,8 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
+import 'package:monotask/domain/enums.dart' show Kind;
+import 'package:monotask/domain/transition.dart' show TransitionService;
 import 'package:monotask/platform/app_log.dart';
 import 'package:monotask/ui/actions/actions_page.dart';
 import 'package:monotask/ui/collect/judge_page.dart';
@@ -199,6 +201,52 @@ void main() {
     expect(record.message, contains('收集条目写库失败'));
     expect(record.error, isA<sq.SqliteException>());
     expect(record.stackTrace.toString(), contains('_submit'));
+
+    locked.release();
+    await closeTestDb(tester, locked.db);
+  });
+
+  testWidgets('项目页：保存「显示已完成」开关写库失败，toast 不变且日志记下', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    await _pumpAt(tester, locked, '项目');
+    locked.lock();
+    final records = captureLog();
+
+    await tester.tap(find.byKey(const Key('switch-showCompleted')));
+    await settle(tester);
+
+    expect(find.text('保存失败'), findsOneWidget, reason: '用户看到的 toast 与改前相同');
+    final record = records.single;
+    expect(record.loggerName, 'ui.projects');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('显示已完成'));
+    expect(record.error, isA<sq.SqliteException>());
+
+    locked.release();
+    await closeTestDb(tester, locked.db);
+  });
+
+  testWidgets('归档页：恢复时读库失败，条目列入「未能恢复」提示且日志记下', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    final item = await locked.db.createItem(kind: Kind.action, title: '要恢复的行动');
+    final ts = TransitionService(locked.db);
+    await ts.complete(item.id);
+    await ts.archive(item.id); // 默认自动归档：完成即进归档页
+    await _pumpAt(tester, locked, '归档');
+    locked.lock();
+    final records = captureLog();
+
+    await tester.tap(find.byKey(Key('archive-restore-${item.id}')));
+    await settle(tester);
+
+    expect(find.text('已恢复 0 条，1 条未能恢复'), findsOneWidget, reason: '结果提示与改前相同');
+    final record = records.single;
+    expect(record.loggerName, 'ui.archive');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('要恢复的行动'));
+    expect(record.error, isA<sq.SqliteException>());
 
     locked.release();
     await closeTestDb(tester, locked.db);

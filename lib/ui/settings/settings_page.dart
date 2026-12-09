@@ -6,16 +6,23 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/defaults.dart';
 import '../../domain/markdown_exporter.dart';
+import '../../platform/app_log.dart';
 import '../../platform/quick_entry_hotkey.dart';
 import '../shared/controls.dart';
 import '../shared/states.dart';
 import '../tokens.dart';
 import 'tag_management_card.dart';
+
+/// 设置写入的已处理失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、
+/// 约束）与 StateError（库已关闭；测试经 writeMeta 接缝抛的也是它）。其余类型不接，
+/// 上抛给全局钩子（#124）记 SEVERE。用户看到错误 toast 与重试，记 WARNING。
+final _log = Logger('ui.settings');
 
 /// 设置页（docs/ui/windows/settings.md 两栏方案）：左分类栏宽 268（UI-SET-1），
 /// 栏顶「← 返回」加搜索框（UI-SET-13），搜索把分类列表换成「分类 › 条目」结果
@@ -263,7 +270,11 @@ class _SettingsPageState extends State<SettingsPage> {
       final write = widget.writeMeta ?? (k, v) => widget.db.metaSet(k, v);
       await write(key, value);
       if (mounted) setState(() => _failed = null);
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('设置项写入失败，已弹错误提示：$key', e, s);
+      if (mounted) setState(() => _failed = _FailedSave(key, value));
+    } on StateError catch (e, s) {
+      _log.warning('设置项写入失败，已弹错误提示：$key', e, s);
       if (mounted) setState(() => _failed = _FailedSave(key, value));
     }
   }

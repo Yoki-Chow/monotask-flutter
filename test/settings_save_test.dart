@@ -3,9 +3,11 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/main.dart';
+import 'package:monotask/platform/app_log.dart';
 
 /// 设置保存失败态取证（06-设置 p01）：写入失败 → 右下角错误 toast +
 /// 「修改暂存在内存中」+ 重试；重试成功后落库并撤 toast。
+/// issue #98 起，这次失败同时进运行日志（ui.settings WARNING）。
 void main() {
   late AppDatabase db;
   late ValueNotifier<ThemeMode> themeMode;
@@ -57,6 +59,9 @@ void main() {
   }
 
   testWidgets('写入失败出错误 toast，重试成功落库', (tester) async {
+    final records = <LogRecord>[];
+    final sub = Logger.root.onRecord.listen(records.add);
+    addTearDown(sub.cancel);
     await pumpApp(tester);
     await tester.tap(find.byKey(const Key('nav-item-3')));
     await settle(tester);
@@ -69,6 +74,11 @@ void main() {
     expect(find.text('设置保存失败 · 配置文件被占用'), findsOneWidget);
     expect(find.text('修改暂存在内存中'), findsOneWidget);
     expect(await db.metaGet('reliefExit'), isNull, reason: '失败未落库');
+    final record = records.single;
+    expect(record.loggerName, 'ui.settings');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('reliefExit'));
+    expect(record.error, isA<StateError>());
 
     await tester.tap(find.byKey(const Key('toast-retry')));
     await settle(tester);
