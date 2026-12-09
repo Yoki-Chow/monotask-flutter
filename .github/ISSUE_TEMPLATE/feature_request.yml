@@ -1,0 +1,34 @@
+name: 功能建议
+description: 新功能，或已有行为的改动
+title: "[Feature] "
+labels: [enhancement]
+body:
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: 提交之前
+      options:
+        - label: 我搜过已有的 issue，没有重复的建议。
+          required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 要解决什么问题
+      description: 现在哪里不顺，遇到这个问题的场景是什么。
+    validations:
+      required: true
+
+  - type: textarea
+    id: behavior
+    attributes:
+      label: 期望的行为
+      description: 做什么操作，看到什么结果。
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现在怎么绕过去
+      description: 可选。没有就留空。

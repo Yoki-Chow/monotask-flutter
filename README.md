@@ -132,6 +132,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File tools\check-dependency-direc
 
 ## 参与开发
 
+开发环境、代码位置和测试约定见 [CONTRIBUTING.md](CONTRIBUTING.md)。下面只列分支、提交和 pull request 的规则。
+
 1. 先开 issue，再从 `master` 开分支：`<prefix>/<issue 号>-<短描述>`。prefix 取 `feat`、`fix`、`refactor`、`chore`、`hotfix` 之一，全部小写，例如 `fix/12-collect-panel-collapse`。
 2. 提交标题用 Conventional Commits：`<type>(<scope>): <subject>`，祈使语气，不超过 72 个字符。
 3. 开 pull request。标题的 type 要与分支 prefix 对应：`feat` 对 `feat`，`fix` 和 `hotfix` 对 `fix`，`refactor` 对 `refactor`，`chore` 对 `chore`、`docs`、`ci`、`build`、`test`。正文写 Summary、Related Issue（`Resolves #<issue 号>`）、Breaking Changes 三段。还在开发中就在标题前加 `Draft: `。
