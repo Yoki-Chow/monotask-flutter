@@ -30,7 +30,7 @@ String _packageRoot(String name) {
   final config = File('.dart_tool/package_config.json');
   if (!config.existsSync()) {
     throw StateError(
-      '找不到 .dart_tool/package_config.json：先在 app/flutter 下跑 flutter pub get',
+      '找不到 .dart_tool/package_config.json：先在仓库根目录跑 flutter pub get',
     );
   }
   final map = jsonDecode(config.readAsStringSync()) as Map<String, dynamic>;
@@ -64,7 +64,7 @@ String get _flutterRoot {
 /// `flutter test` 默认用测试字体渲染所有文字（方块），这里把 pubspec 里声明的
 /// 三套字体按同一 family 名注册进来，golden 图里的文字与图标才和真机一致。
 /// 必须在 `tester.runAsync` 里调用：FakeAsync 下引擎不会把 FontLoader 的字体
-/// 送进光栅化器，截图仍是方块（已实测，见 .audit/ui-refactor/font-probe.png）。
+/// 送进光栅化器，截图仍是方块（已实测）。
 Future<void> loadGoldenFonts() async {
   TestWidgetsFlutterBinding.ensureInitialized();
   final lucideRoot = _packageRoot('lucide_icons_flutter');

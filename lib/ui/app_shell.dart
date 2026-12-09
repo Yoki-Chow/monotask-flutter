@@ -28,7 +28,7 @@ import 'shell/sidebar.dart';
 import 'shell/title_bar.dart';
 import 'tokens.dart';
 
-/// 侧栏工作台壳（DECISIONS.md 2026-11-09 决策，2026-12-02 按 design/pages/ 重构）：
+/// 侧栏工作台壳（2026-11-09 决策，2026-12-02 按设计稿重构）：
 /// 顶部 40px 标题栏（logo + 窗口三键）｜ 左侧栏 244 / 折叠 64 ｜ 内容区 ｜ 右侧按需详情面板 240。
 /// 导航走 [AppRouter]：侧栏一级项 enter，流程页 push（判断 / 引导 /
 /// 沉淀分区五项 / 归档 / 搜索 / 设置，UI-SHELL-10）。

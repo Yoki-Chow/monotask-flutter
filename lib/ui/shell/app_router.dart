@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 
-/// 壳层路由。每个路由对应设计稿里一个可达页面（design/pages/ 基础页），
+/// 壳层路由。每个路由对应设计稿里一个可达页面（基础页），
 /// 页面根节点挂 `Key(routeKey(route))`，路由可达测试据此断言。
 ///
 /// 归属分区（侧栏高亮，UI-SHELL-5）：judge / judgeGuide 归 collect；

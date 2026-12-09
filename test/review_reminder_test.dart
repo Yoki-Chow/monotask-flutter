@@ -1,5 +1,4 @@
-// 到期提醒通知的触发规则与调度接线（docs/features/review.md「到期提醒通知」、
-// docs/features/settings.md AC-SET-3 / AC-SET-9）。
+// 到期提醒通知的触发规则与调度接线（AC-SET-3 / AC-SET-9）。
 // shouldRemindNow 是纯函数，用显式 now 逐条覆盖触发规则；
 // ReviewReminder 用内存库 + 假通道，覆盖启动检查、提交内容、同天去重、
 // reviewNextAt 物化与点击回调接线（UI-REV-10 / UX-REV-8 的主机侧半程）。

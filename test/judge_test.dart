@@ -9,7 +9,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'ui_test_support.dart';
 
-/// 判断页取证（design/pages/03-判断 5 个状态页 + features/judge.md）：
+/// 判断页取证（03-判断 5 个状态页与完成判据）：
 /// 路由可达与退出、选中 + 确认过卡（判据 7）、未选确认 = 跳过、完成页统计与回到收集页、
 /// 撤回（判据 5，含完成页）、LIFO / FIFO 持久化（判据 6）、项目 → 新建 / 已有（判据 11 / 2）、
 /// 卡片内联编辑（判据 12）、减压出口、响应式头部。引导模式见 judge_guide_test。

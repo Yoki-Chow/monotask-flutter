@@ -13,7 +13,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show LucideIcons;
 
 import 'ui_test_support.dart';
 
-/// 行动页取证（design/pages/01-行动 13 个状态页 + actions.md 完成判据）：
+/// 行动页取证（01-行动 13 个状态页与完成判据）：
 /// 等待中 tab（判据 1）、日程视图（判据 2）、标签筛选（判据 6）、清单视图（判据 7）、
 /// 分组与今日清空横幅、多选与批量面板、新建行动、响应式头部精简、筛选行收起。
 void main() {

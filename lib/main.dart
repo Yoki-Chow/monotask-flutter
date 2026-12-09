@@ -123,7 +123,7 @@ Future<BootstrapResult> bootstrapApp({
   Future<void> Function(AppDatabase db)? seed,
   Future<int> Function()? trashCleanup,
 }) async {
-  // 迁移前备份（docs/features/data-sync.md「迁移」）：库版本低于当前 schema
+  // 迁移前备份：库版本低于当前 schema
   // 时先复制带时间戳的备份，备份失败抛出、不迁移；无需备份返回 null。
   // AppDatabase 构造不打开库（首查询才开），备份先于 drift 的迁移执行。
   await backupBeforeMigration(

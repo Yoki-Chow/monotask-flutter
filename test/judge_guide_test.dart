@@ -6,7 +6,7 @@ import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/enums.dart';
 import 'package:monotask/main.dart';
 
-/// 引导模式取证（features/judge.md 判据 9-17）：模式切换、问题链终点落库、
+/// 引导模式取证（判据 9-17）：模式切换、问题链终点落库、
 /// 执行页倒计时 / 关联完成 / 撤回直达、延迟页组合提交、跳过与返回上一级。
 /// 纪律与 full_ui_test 相同：tap 后 pump(100ms)，禁 watchX().first，
 /// DB 断言用一次性查询，「消失」断言限定范围。

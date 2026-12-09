@@ -8,7 +8,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 收集页 golden，对照 design/pages/02-收集（浅色）与 12-深色主题-p01（深色）。
+/// 收集页 golden，对照设计稿 02-收集（浅色）与 12-深色主题-p01（深色）。
 /// 数据按设计稿造同构的 6 条（含说明、采集时间 今天 / 昨天 / 周一），
 /// 面板里带着未提交的草稿（标题 + 描述）。空态 / 收起变体不再单独出图。
 void main() {

@@ -14,7 +14,7 @@ class SavedView {
   /// 按标签筛选时的标签 id；为空表示不带标签条件。
   final String? tagID;
 
-  /// 保存时的范围（features/filters.md：视图 = 名字 + 范围 + 标签）：
+  /// 保存时的范围（视图 = 名字 + 范围 + 标签）：
   /// 'actions' = 行动，'waiting' = 等待中。旧数据（v1 只存 tagID）按行动兜底。
   final String scope;
 

@@ -9,7 +9,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 回收站页浅色 golden，对照 design/pages/08-回收站 基础页（内容区 1196x860）：
+/// 回收站页浅色 golden，对照设计稿 08-回收站 基础页（内容区 1196x860）：
 /// 门控说明 + 待清除列表（N 天后清除 chip，≤7 天红）+ 恢复。
 /// 清空确认与空态随 PR12 复核补齐。
 /// 时钟注入 useGoldenClock：「N 天后清除」的倒计时锚定 goldenNow（基线

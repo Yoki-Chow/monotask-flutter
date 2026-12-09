@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 /// UI-SHELL-19：应用图标 ico 的尺寸表回归。
-/// ico 由 tool/make_app_icon.py 从 docs/ui/design/monotask-app-icon.svg
+/// ico 由 tool/make_app_icon.py 从 tool/monotask-app-icon.svg
 /// 生成，必须恰好含 16、24、32、48、64、128、256 七个尺寸。
 void main() {
   test('UI-SHELL-19：应用图标 ico 含 16/24/32/48/64/128/256 七个尺寸', () {

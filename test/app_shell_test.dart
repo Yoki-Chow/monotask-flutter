@@ -13,7 +13,7 @@ import 'package:monotask/ui/shell/saved_views.dart';
 import 'package:monotask/ui/shell/shell_scope.dart';
 import 'package:monotask/ui/tokens.dart';
 
-/// 壳层回归（design/pages/01-行动 页 + 行动-折叠边栏 + 14-响应式）：
+/// 壳层回归（01-行动 页 + 行动-折叠边栏 + 14-响应式）：
 /// - 标题栏 40 高占满窗口宽，logo + Mono Task，窗口三键 32 宽贴右缘；
 /// - 侧栏 244 展开 / 64 折叠，三个主项带计数、设置在底部、标签两级分组；
 /// - 路由：侧栏入口 enter，Ctrl+F 进搜索，Esc 退一级；

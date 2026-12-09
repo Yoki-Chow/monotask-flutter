@@ -20,7 +20,7 @@ import 'ui_test_support.dart';
 
 /// 全 UI 主环取证：判断归类 → 盒子 → 完成 → 归档 / 恢复，删除两路径，
 /// 项目新建/子行动/降级，设置主题切换，行动页内搜索与标签筛选
-/// （features/judge|actions|projects|boxes|settings|tags|search.md）。
+/// （判断、行动、项目、沉淀、设置、标签、搜索七个模块）。
 /// 跨盒子全局搜索页的判据 2/3/4 随 route-search 实现（feat/ui-search）取证。
 void main() {
   late AppDatabase db;
@@ -574,7 +574,7 @@ void main() {
     await db.createItem(kind: Kind.action, title: '无关行动');
     final ah = await db.createItem(kind: Kind.action, title: '在家里的行动');
     await tagSvc.attachTags(ah.id, [home.id]);
-    // 项目即标签：项目挂组，子行动本身未挂（DECISIONS.md 2026-11-09）
+    // 项目即标签：项目挂组，子行动本身未挂（2026-11-09 决策）
     final project = await db.createItem(kind: Kind.project, title: '写书项目');
     await tagSvc.attachTags(project.id, [work.id]);
     await db.createItem(

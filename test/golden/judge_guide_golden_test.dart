@@ -7,11 +7,11 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 判断引导页浅色 golden，对照 design/pages/07-判断引导 第一问（内容区 1196x860）：
+/// 判断引导页浅色 golden，对照设计稿 07-判断引导 第一问（内容区 1196x860）：
 /// 标题「判断 · 引导模式」+「第 1 问 · 共 2 问」、步骤点 1 蓝 2 描边、
 /// 面包屑「问题链 · 逐卡引导」、问题「这是什么？需要采取行动吗？」、
 /// 两张大选项卡（需要行动 / 不需要行动）+ 卡底置灰「返回」。
-/// 设计稿蓝色高亮卡是 hover / 选中展示态，静态实现为白底描边（DECISIONS 同日条目）。
+/// 设计稿蓝色高亮卡是 hover / 选中展示态，静态实现为白底描边。
 /// 其余 6 页与深色随 PR12 复核补齐。
 void main() {
   testWidgets('判断引导页 · 浅色', (tester) async {

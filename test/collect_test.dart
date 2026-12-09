@@ -8,7 +8,7 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'ui_test_support.dart';
 
-/// 收集页取证（design/pages/02-收集 5 个状态页 + features/collect.md 完成判据 1–5）：
+/// 收集页取证（02-收集 5 个状态页与完成判据 1–5）：
 /// 启动一律收起、收起不持久化（UX-COL-4 / UI-COL-2，2026-12-06 已确认，2026-12-07 落地）、
 /// 标题必填、草稿跨收起 / 跨判断保留、连续收集、快速入口（按钮 + Ctrl+Alt+Space）、
 /// 空态与判断入口禁用、页内搜索、采集时间文案。

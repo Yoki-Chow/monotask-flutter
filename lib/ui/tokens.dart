@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-/// 设计 token。唯一事实源是 design/pages/ 的 drawio XML：
+/// 设计 token。数值取自设计稿的 drawio XML：
 /// 色板来自 00-总览.drawio，全局参数来自 13-交互状态.drawio，
 /// 几何常量取自各基础页的元素坐标（每项旁注明出处页与坐标）。
 /// 页面 XML 里出现的 10.5 / 11.5 / 12.5 / 13.5 是画布半像素值，
@@ -85,7 +85,7 @@ abstract final class AppTokens {
   /// ≤ 900：头部精简，分段控件隐藏，主按钮缩短。
   static const double breakpointMinimal = 900;
 
-  // ---- 设置页（docs/ui/windows/settings.md，数值来自 2026-12-06 Cursor 设置页实测） ----
+  // ---- 设置页（数值来自 2026-12-06 Cursor 设置页实测） ----
   /// 左分类栏宽（UI-SET-1）。
   static const double settingsCategoryBarWidth = 268;
   /// 内容列最大宽（UI-SET-1）。

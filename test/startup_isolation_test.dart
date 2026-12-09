@@ -1,5 +1,5 @@
 // 启动序列错误隔离（issue #84）：backupBeforeMigration 失败仍抛出
-//（docs/features/data-sync.md「迁移」：备份失败就不迁移）；其余非关键步骤
+//（备份失败就不迁移）；其余非关键步骤
 //（seedIfEmpty、startupTrashCleanup、autoExportIfDue、reminder.checkOnce）
 // 失败只损失该步能力，不阻断应用启动。issue #124 起每次失败写进运行日志
 //（步骤名、错误、栈），不再有 skipped 列表（生产没有读取方）。

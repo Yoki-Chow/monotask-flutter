@@ -354,7 +354,7 @@ class _ActionsPageState extends State<ActionsPage> {
       keyName: 'saveView',
     );
     if (name == null || !mounted) return;
-    // 视图 = 名字 + 范围 + 标签条件（features/filters.md）。
+    // 视图 = 名字 + 范围 + 标签条件。
     final view = await store.add(
       name,
       tagID: _tagFilterID,

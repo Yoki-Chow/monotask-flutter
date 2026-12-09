@@ -9,10 +9,10 @@ import 'package:shadcn_ui/shadcn_ui.dart';
 
 import 'ui_test_support.dart';
 
-/// 加载失败态注入（01-行动-加载失败 / 03-判断-加载失败，HANDOFF PR12）：
+/// 加载失败态注入（01-行动-加载失败 / 03-判断-加载失败）：
 /// ErrorState UI 在 PR2 已落，但没有触发通道；本 PR 给行动页与判断页各加
 /// 注入点（watchActionsOverride / inboxSnapshotOverride），测试注入报错假件。
-/// 收集页「同步失败」没有同步通道，不落（DECISIONS 2026-12-02 壳层条目决策 4）。
+/// 收集页「同步失败」没有同步通道，不落（2026-12-02 决策）。
 void main() {
   late AppDatabase db;
 

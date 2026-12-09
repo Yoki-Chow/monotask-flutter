@@ -3,7 +3,7 @@ import 'package:drift/drift.dart';
 import '../domain/enums.dart';
 
 /// task_items：全 App 唯一业务实体，五个盒子、日程、归档、垃圾箱都是它的投影。
-/// 列名用 named() 钉死 contracts/schema.md 的 camelCase 拼写，
+/// 列名用 named() 钉死 camelCase 拼写，
 /// 否则 drift 默认 snake_case 会把 parentID 变成 parent_i_d。
 class TaskItems extends Table {
   TextColumn get id => text()();

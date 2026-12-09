@@ -9,7 +9,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 回顾页浅色 golden，对照 design/pages/09-回顾 基础页（内容区 1196x860）：
+/// 回顾页浅色 golden，对照设计稿 09-回顾 基础页（内容区 1196x860）：
 /// 周期行、全部盒子/自定义分段、完成回顾按钮、四节翻阅（今日行动 / 等待中 /
 /// 项目进度 / 未来可能会 · 一键升级）。
 /// 完成页与无内容页随 PR12 复核补齐；自定义范围为占位（review.md）。

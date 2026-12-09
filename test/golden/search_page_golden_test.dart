@@ -11,7 +11,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' show ShadTheme;
 
 import 'golden_support.dart';
 
-/// 搜索页浅色 golden，对照 design/pages/10-搜索 基础页（内容区 1196x860）：
+/// 搜索页浅色 golden，对照设计稿 10-搜索 基础页（内容区 1196x860）：
 /// 关键词「标高」、类型筛选行（全部选中）+ 标签筛选、分组结果
 /// 行动（2）/ 项目（1）/ 归档（1）。
 void main() {

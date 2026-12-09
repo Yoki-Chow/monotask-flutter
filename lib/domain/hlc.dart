@@ -3,7 +3,7 @@ import 'dart:math';
 import 'app_clock.dart';
 
 /// 混合逻辑时钟。序列化为定宽字符串，字典序比较等于逻辑序比较，
-/// 这是同步侧 LWW 与增量游标的唯一依据（contracts/schema.md）。
+/// 这是同步侧 LWW 与增量游标的唯一依据。
 ///
 /// 格式：{millis 16 位零填充}-{counter 5 位零填充}-{nodeId 8 位小写十六进制}
 class Hlc implements Comparable<Hlc> {
