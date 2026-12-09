@@ -158,7 +158,7 @@ void main() {
     await shot(tester, 'filters-05-sidebar-waiting-view');
 
     // 内置项当前视图选中态（UI-FLT-2：底 accentSoft、字 accent）。
-    // 选中底画在 _HoverTile 的 Container 上，字色随 selected 切 accent。
+    // 选中底画在 SidebarHoverTile 的 Container 上，字色随 selected 切 accent。
     final colors = routeColors(tester, 'actions');
     final tile = tester.widget<Container>(
       find.descendant(of: builtIn, matching: find.byType(Container)).first,

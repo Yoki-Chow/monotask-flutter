@@ -3,6 +3,9 @@
 // App 的连接没有 busy_timeout，之后的写立即得到 SqliteException(database is locked)，
 // 锁前已加载的页面数据不动。每条用例断言两件事：用户看到的结果不变；Logger.root 收到
 // 一条记录，写明用户当时在做什么。
+// 离开页面时的提交点是 fire-and-forget：预期的错由页面记日志，非预期的错上抛到 zone
+// 钩子（与 main() 的 runGuarded 同一个 zoneErrorHook），后者用 runZonedGuarded 取证。
+import 'dart:async';
 import 'dart:io';
 
 import 'package:drift/native.dart';
@@ -10,7 +13,7 @@ import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
-import 'package:monotask/domain/enums.dart' show Kind;
+import 'package:monotask/domain/enums.dart' show Kind, Status;
 import 'package:monotask/domain/transition.dart' show TransitionService;
 import 'package:monotask/platform/app_log.dart';
 import 'package:monotask/ui/actions/actions_page.dart';
@@ -60,6 +63,33 @@ class _LockedDb {
       // 用例中途失败时库还开着，目录留给系统清理。
     }
   }
+}
+
+/// 读归档方式时抛非预期类型（既不是 SqliteException 也不是 StateError）：页面不该接它。
+class _BoomDb extends AppDatabase {
+  _BoomDb() : super(NativeDatabase.memory());
+
+  @override
+  Future<String?> metaGet(String key) async {
+    if (key == 'archiveMode') throw Exception('boom');
+    return super.metaGet(key);
+  }
+}
+
+/// 行动行的完成圈：每行各有一个 completeDot，按行 Key 限定到一条。
+Finder _dotOf(String id) => find.descendant(
+  of: find.byKey(Key('task-row-$id')),
+  matching: find.byKey(const Key('completeDot')),
+);
+
+/// 建一个带一条子行动的项目，返回子行动。
+Future<TaskItem> _seedChild(AppDatabase db) async {
+  final project = await db.createItem(kind: Kind.project, title: '装修书房');
+  return db.createItem(
+    kind: Kind.action,
+    title: '确定书桌位置与尺寸',
+    parentID: project.id,
+  );
 }
 
 /// 收集 Logger.root 的记录：页面日志经 package:logging 的根流，测试从这里读。
@@ -247,6 +277,181 @@ void main() {
     expect(record.level, Level.WARNING);
     expect(record.message, contains('要恢复的行动'));
     expect(record.error, isA<sq.SqliteException>());
+
+    locked.release();
+    await closeTestDb(tester, locked.db);
+  });
+
+  // ---- 离开页面时的提交点（fire-and-forget）与开启档的立即提交 ----
+
+  testWidgets('行动页：撤销窗口内离开列表，落库写失败不提示、行仍为未完成，日志记 SEVERE', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    final item = await locked.db.createItem(
+      kind: Kind.action,
+      title: '窗口内离开的行动',
+    );
+    await _pumpAt(tester, locked, '行动');
+    await tester.tap(_dotOf(item.id));
+    await settle(tester);
+    locked.lock();
+    final records = captureLog();
+
+    // 离开行动列表：整棵 App 卸载，页面 dispose 到提交点。
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final record = records.single;
+    expect(record.loggerName, 'ui.actions');
+    expect(record.level, Level.SEVERE, reason: '弹不了 toast，没有任何提示的记 SEVERE');
+    expect(record.message, contains('提交点'));
+    expect(record.message, contains(item.id));
+    expect(record.error, isA<sq.SqliteException>());
+    expect(record.stackTrace.toString(), contains('_commitOnLeave'));
+    expect(tester.takeException(), isNull, reason: '预期的错由页面接住，不到框架');
+
+    locked.release();
+    expect(
+      (await locked.db.taskItemById(item.id))!.status,
+      Status.active,
+      reason: '写库失败，回来时行仍是未完成，与改前相同',
+    );
+    await closeTestDb(tester, locked.db);
+  });
+
+  testWidgets('行动页：离开列表时落库抛非预期类型，页面不接，上抛到 zone 错误钩子', (tester) async {
+    final db = _BoomDb();
+    final item = await db.createItem(kind: Kind.action, title: '窗口内离开的行动');
+    final themeMode = ValueNotifier(ThemeMode.light);
+    addTearDown(themeMode.dispose);
+    final records = captureLog();
+
+    // 断言都放在 zone 外：zone 里抛出的 TestFailure 也会进这个钩子。
+    await runZonedGuarded(() async {
+      await pumpAppUi(tester, db: db, themeMode: themeMode);
+      await go(tester, '行动');
+      await tester.tap(_dotOf(item.id));
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }, zoneErrorHook(Logger('zone')));
+
+    final record = records.single;
+    expect(record.loggerName, 'zone');
+    expect(record.level, Level.SEVERE);
+    expect(record.message, '未捕获的异步错误');
+    expect(record.error.toString(), contains('boom'));
+    expect(
+      records.where((r) => r.loggerName == 'ui.actions'),
+      isEmpty,
+      reason: '非预期类型不是页面接的',
+    );
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('项目页：撤销窗口内离开页面，落库写失败不提示、行仍为未完成，日志记 SEVERE', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    final child = await _seedChild(locked.db);
+    await _pumpAt(tester, locked, '项目');
+    await tester.tap(find.byKey(Key('complete-child-${child.id}')));
+    await settle(tester);
+    locked.lock();
+    final records = captureLog();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    final record = records.single;
+    expect(record.loggerName, 'ui.projects');
+    expect(record.level, Level.SEVERE);
+    expect(record.message, contains('提交点'));
+    expect(record.message, contains(child.id));
+    expect(record.error, isA<sq.SqliteException>());
+    expect(record.stackTrace.toString(), contains('_commitOnLeave'));
+    expect(tester.takeException(), isNull);
+
+    locked.release();
+    expect(
+      (await locked.db.taskItemById(child.id))!.status,
+      Status.active,
+      reason: '写库失败，回来时行仍是未完成，与改前相同',
+    );
+    await closeTestDb(tester, locked.db);
+  });
+
+  testWidgets('项目页：离开页面时落库抛非预期类型，页面不接，上抛到 zone 错误钩子', (tester) async {
+    final db = _BoomDb();
+    final child = await _seedChild(db);
+    final themeMode = ValueNotifier(ThemeMode.light);
+    addTearDown(themeMode.dispose);
+    final records = captureLog();
+
+    await runZonedGuarded(() async {
+      await pumpAppUi(tester, db: db, themeMode: themeMode);
+      await go(tester, '项目');
+      await tester.tap(find.byKey(Key('complete-child-${child.id}')));
+      await settle(tester);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }, zoneErrorHook(Logger('zone')));
+
+    final record = records.single;
+    expect(record.loggerName, 'zone');
+    expect(record.level, Level.SEVERE);
+    expect(record.message, '未捕获的异步错误');
+    expect(record.error.toString(), contains('boom'));
+    expect(records.where((r) => r.loggerName == 'ui.projects'), isEmpty);
+    await closeTestDb(tester, db);
+  });
+
+  testWidgets('行动页：开启「显示已完成」后完成行动写库失败，toast 不变且日志记下', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    await locked.db.metaSet('showCompleted', '1');
+    final item = await locked.db.createItem(
+      kind: Kind.action,
+      title: '开启档完成的行动',
+    );
+    await _pumpAt(tester, locked, '行动');
+    locked.lock();
+    final records = captureLog();
+
+    await tester.tap(_dotOf(item.id));
+    await settle(tester);
+
+    expect(find.text('保存失败'), findsOneWidget, reason: '用户看到的 toast 与改前相同');
+    expect(find.text('更改暂存在内存中，请重试'), findsOneWidget);
+    final record = records.single;
+    expect(record.loggerName, 'ui.actions');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('完成行动'));
+    expect(record.error, isA<sq.SqliteException>());
+    expect(record.stackTrace.toString(), contains('_commitNow'));
+
+    locked.release();
+    await closeTestDb(tester, locked.db);
+  });
+
+  testWidgets('项目页：开启「显示已完成」后完成子行动写库失败，toast 不变且日志记下', (tester) async {
+    final locked = await _LockedDb.open();
+    addTearDown(locked.dispose);
+    await locked.db.metaSet('showCompleted', '1');
+    final child = await _seedChild(locked.db);
+    await _pumpAt(tester, locked, '项目');
+    locked.lock();
+    final records = captureLog();
+
+    await tester.tap(find.byKey(Key('complete-child-${child.id}')));
+    await settle(tester);
+
+    expect(find.text('保存失败'), findsOneWidget, reason: '用户看到的 toast 与改前相同');
+    final record = records.single;
+    expect(record.loggerName, 'ui.projects');
+    expect(record.level, Level.WARNING);
+    expect(record.message, contains('子行动完成'));
+    expect(record.error, isA<sq.SqliteException>());
+    expect(record.stackTrace.toString(), contains('_commitNow'));
 
     locked.release();
     await closeTestDb(tester, locked.db);

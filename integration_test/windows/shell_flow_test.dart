@@ -45,7 +45,7 @@ void main() {
     return texts.single.data!;
   }
 
-  /// 侧栏项选中态：_HoverTile 的 Container 选中底 accent（accentSoft token）。
+  /// 侧栏项选中态：SidebarHoverTile 的 Container 选中底 accent（accentSoft token）。
   /// 色板从 nav-rail 取：push 页面下 route-collect 不在树上。
   bool navSelected(WidgetTester tester, Key key) {
     final accent = ShadTheme.of(

@@ -30,7 +30,8 @@ enum _Scope { actions, waiting }
 
 /// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
 /// 与 StateError（TransitionService / TagService 的契约错误、库已关闭）。其余类型不接，
-/// 上抛给全局钩子（#124）记 SEVERE。用户看到 toast 或结果点名的记 WARNING。
+/// 上抛给全局钩子（#124）记 SEVERE。用户看到 toast 或结果点名的记 WARNING；弹不了
+/// toast 的（离开列表时的提交点）记 SEVERE。
 final _log = Logger('ui.actions');
 
 /// 撤销窗口内的一条完成（actions.md complete-hold）：只改界面不写库，
@@ -449,7 +450,7 @@ class _ActionsPageState extends State<ActionsPage> {
       final item = _itemById(id);
       if (item == null) continue;
       if (_showCompleted) {
-        _commitNow(id);
+        unawaited(_commitNow(id));
       } else {
         _holdCompletion(id, item, batchSeq: seq);
       }
@@ -545,11 +546,25 @@ class _ActionsPageState extends State<ActionsPage> {
     }
   }
 
-  /// 离开行动列表（dispose / 切范围）即到提交点：撤销窗口内未提交的完成全部落库。
+  /// 离开行动列表（dispose / 切范围 / 开启「显示已完成」）即到提交点：撤销窗口内未
+  /// 提交的完成全部落库。
   void _flushPendingToCommitPoint() {
     for (final id in _pending.keys.toList()) {
       _pending.remove(id)?.timer?.cancel();
-      _completeWithArchivePolicy(id).catchError((Object _) {});
+      unawaited(_commitOnLeave(id));
+    }
+  }
+
+  /// 提交点之三的落库，调用方不等：页面正在离开，不能再 setState 也弹不了 toast。
+  /// 预期的两类失败记 SEVERE（用户不知道这一条完成没写进去）；其余类型不接，上抛给
+  /// 全局钩子。
+  Future<void> _commitOnLeave(String id) async {
+    try {
+      await _completeWithArchivePolicy(id);
+    } on SqliteException catch (e, s) {
+      _log.severe('撤销窗口内的完成到提交点写库失败，没有提示用户：$id', e, s);
+    } on StateError catch (e, s) {
+      _log.severe('撤销窗口内的完成到提交点写库失败，没有提示用户：$id', e, s);
     }
   }
 
@@ -566,7 +581,7 @@ class _ActionsPageState extends State<ActionsPage> {
     final item = _itemById(id);
     if (item == null) return;
     if (_showCompleted) {
-      _commitNow(id);
+      unawaited(_commitNow(id));
       return;
     }
     _holdCompletion(id, item);
@@ -574,10 +589,16 @@ class _ActionsPageState extends State<ActionsPage> {
 
   /// 开启档的立即提交：写库失败弹 toast 可重试（行从活跃流消失后由
   /// 「已完成」组以补偿撤销）。
-  void _commitNow(String id) {
-    _completeWithArchivePolicy(id).catchError((Object _) {
-      if (mounted) _showSaveError(() => _commitNow(id));
-    });
+  Future<void> _commitNow(String id) async {
+    try {
+      await _completeWithArchivePolicy(id);
+    } on SqliteException catch (e, s) {
+      _log.warning('显示已完成开启时完成行动写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _commitNow(id));
+    } on StateError catch (e, s) {
+      _log.warning('显示已完成开启时完成行动写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _commitNow(id));
+    }
   }
 
   /// 开启档的撤销（补偿，不限时）：常规行反向迁移，循环行按序列规则
