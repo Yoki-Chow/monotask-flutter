@@ -71,8 +71,9 @@ class ReviewReminder {
   final AppDatabase db;
   final ReviewNotificationChannel channel;
 
-  /// 诊断日志出口（轮询吞错前的记录）。组合根（main.dart）接 debugPrint，
-  /// 测试注入收集器；domain 层不依赖 Flutter，自己不选输出通道。
+  /// 诊断日志出口（轮询吞错前的记录）。组合根（main.dart）接运行日志
+  /// （platform/app_log.dart 的 Logger），测试注入收集器；domain 层不依赖
+  /// Flutter，自己不选输出通道。
   final void Function(String) log;
   final DateTime Function() now;
 

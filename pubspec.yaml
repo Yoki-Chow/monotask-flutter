@@ -62,6 +62,9 @@ dependencies:
   # db/migration_backup.dart 直接 import（@visibleForTesting 标注测试注入拷贝的
   # 接缝；db 层不引 flutter/foundation，保持不依赖 Flutter）。
   meta: ^1.18.0
+  # platform/app_log.dart 直接 import（运行日志的 Logger / Level；它是唯一的日志出口，
+  # 其余文件经它的 export 用 Logger，不直接 import package:logging）。ente、localsend 同用。
+  logging: ^1.3.0
 
 dev_dependencies:
   flutter_test:
