@@ -68,6 +68,11 @@ void main() {
     return status;
   }
 
+  /// 经页头新建一条行动并确认它落在行动列表（「以后」段）。
+  /// 主列表是 ListView.builder，行按需构建：目标行在可视区加缓存区之外时还没造出来，
+  /// 直接断言是 0 行（issue #119 的确定复现）。先在 actionList 的 Scrollable 里
+  /// 滚到目标行出现再断言；行还没从库里流出来时（写库偶发超过 300ms）这个循环
+  /// 同时是有界等待：50 次 × 100ms。
   Future<void> newActionViaHeader(WidgetTester tester, String title) async {
     await tapAndWait(tester, find.byKey(const Key('newAction')));
     await settle(tester);
@@ -75,6 +80,17 @@ void main() {
     await tester.pump();
     await tapAndWait(tester, find.byKey(const Key('newAction-confirm')));
     await settle(tester);
+    await tester.scrollUntilVisible(
+      inList('actionList', title),
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byKey(const Key('actionList')),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+      duration: const Duration(milliseconds: 100),
+    );
     expect(inList('actionList', title), findsOneWidget, reason: '新行动落「以后」组');
   }
 
