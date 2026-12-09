@@ -485,7 +485,7 @@ class _TagSectionState extends State<_TagSection> {
           scrollKey: const Key('sidebar-scroll-tags'),
           children: [
             for (final root in roots) ...[
-              _TagItem(
+              SidebarTagItem(
                 db: widget.db,
                 tag: root,
                 group: root.isGroup,
@@ -512,7 +512,7 @@ class _TagSectionState extends State<_TagSection> {
               if (root.isGroup && !_collapsedGroups.contains(root.id))
                 for (final child in children)
                   if (child.parentID == root.id)
-                    _TagItem(
+                    SidebarTagItem(
                       db: widget.db,
                       tag: child,
                       group: false,
@@ -531,96 +531,6 @@ class _TagSectionState extends State<_TagSection> {
           ],
         );
       },
-    );
-  }
-}
-
-/// 标签项：组 / 独立标签显示 `#名`（14/600 text），组内子标签缩进 22 显示名（14/400 textSub）。
-/// 组行带折叠箭头（[onToggleGroup] 非空）：点箭头收起 / 展开该组的子标签
-/// （UI-SHELL-18），点行其余部分仍是筛选入口（UX-FLT-2）。
-class _TagItem extends StatelessWidget {
-  final AppDatabase db;
-  final Tag tag;
-  final bool group;
-  final bool child;
-  final bool selected;
-  final bool collapsed;
-  final VoidCallback onTap;
-  final bool groupCollapsed;
-  final VoidCallback? onToggleGroup;
-
-  const _TagItem({
-    required this.db,
-    required this.tag,
-    required this.group,
-    required this.selected,
-    required this.collapsed,
-    required this.onTap,
-    this.child = false,
-    this.groupCollapsed = false,
-    this.onToggleGroup,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = ShadTheme.of(context);
-    final colors = theme.colorScheme;
-    final iconColor = selected
-        ? colors.primary
-        : (child ? colors.custom['textFaint'] : colors.primary);
-    final label = child ? tag.name : '#${tag.name}';
-    return SizedBox(
-      height: AppTokens.sidebarSubItemHeight,
-      child: SidebarHoverTile(
-        key: Key('sidebar-tag-${tag.id}'),
-        selected: selected,
-        onTap: onTap,
-        semanticsLabel: label,
-        child: Padding(
-          padding: EdgeInsets.only(
-            left: child ? 34 : 12,
-            right: AppTokens.space3,
-          ),
-          child: Row(
-            children: [
-              Icon(LucideIcons.tag, size: 13, color: iconColor),
-              const SizedBox(width: AppTokens.space2),
-              Expanded(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.p.copyWith(
-                    color: selected
-                        ? colors.primary
-                        : (child ? colors.mutedForeground : colors.foreground),
-                    fontWeight: group ? FontWeight.w700 : FontWeight.w500,
-                  ),
-                ),
-              ),
-              if (onToggleGroup != null)
-                // 组折叠箭头：命中区拉大到整行高，内层 GestureDetector 截获
-                // 箭头区域的点按，不触发组行的筛选。
-                GestureDetector(
-                  key: Key('sidebar-tag-toggle-${tag.id}'),
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onToggleGroup,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
-                    child: Icon(
-                      groupCollapsed
-                          ? LucideIcons.chevronRight
-                          : LucideIcons.chevronDown,
-                      size: 14,
-                      color: colors.custom['textFaint'],
-                    ),
-                  ),
-                ),
-              SidebarTagCount(db: db, tagID: tag.id),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
