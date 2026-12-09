@@ -20,8 +20,7 @@ from PIL import Image
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REPO_ROOT = os.path.dirname(os.path.dirname(APP_DIR))
-SVG_PATH = os.path.join(REPO_ROOT, "docs", "ui", "design", "monotask-app-icon.svg")
+SVG_PATH = os.path.join(APP_DIR, "tool", "monotask-app-icon.svg")
 ICO_PATH = os.path.join(
     APP_DIR, "windows", "runner", "resources", "app_icon.ico"
 )
