@@ -186,24 +186,27 @@ class _ScheduleViewState extends State<ScheduleView> {
                     style: theme.textTheme.muted,
                   ),
                 )
-              : ListView(
+              // 当天的行动随用户数据增长（一天可排任意多条）：ListView.builder
+              // 按需构建行（build 纪律）。
+              : ListView.builder(
                   key: const Key('calendar-day-list'),
-                  children: [
-                    for (final item in dayItems)
-                      ActionRow(
-                        item: item,
-                        tags: widget.tagsByItem[item.id] ?? const [],
-                        tagsById: widget.tagsById,
-                        projectTitle: item.parentID == null
-                            ? null
-                            : widget.projectTitles[item.parentID!],
-                        dimmed: item.kind == Kind.waiting,
-                        onTap: () => widget.onOpenDetail(item.id),
-                        onComplete: item.kind == Kind.action
-                            ? () => widget.onComplete(item.id)
-                            : null,
-                      ),
-                  ],
+                  itemCount: dayItems.length,
+                  itemBuilder: (context, index) {
+                    final item = dayItems[index];
+                    return ActionRow(
+                      item: item,
+                      tags: widget.tagsByItem[item.id] ?? const [],
+                      tagsById: widget.tagsById,
+                      projectTitle: item.parentID == null
+                          ? null
+                          : widget.projectTitles[item.parentID!],
+                      dimmed: item.kind == Kind.waiting,
+                      onTap: () => widget.onOpenDetail(item.id),
+                      onComplete: item.kind == Kind.action
+                          ? () => widget.onComplete(item.id)
+                          : null,
+                    );
+                  },
                 ),
         ),
       ],

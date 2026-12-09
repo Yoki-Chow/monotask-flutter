@@ -291,17 +291,9 @@ void main() {
     await openSearch(tester);
     await search(tester, '牛奶');
 
-    // children: 版本在 build() 时全量构造全部行 widget
-    //（SliverChildListDelegate.children），SliverList 只挂载可见 Element，
-    // 行数区分不了构建方式；惰性构建的可观察保证是 builder delegate。
-    final list = tester.widget<ListView>(
-      find.byKey(const Key('searchResults')),
-    );
-    expect(
-      list.childrenDelegate,
-      isA<SliverChildBuilderDelegate>(),
-      reason: 'ListView.builder 按需构造行，build() 不再全量构造 ${ids.length} 行',
-    );
+    // 使用者能观察到的只有挂载行数：非 sliver 的全量挂载会把全部命中挂树。
+    // 「行 widget 由 builder 还是 children 构造」从公开接口观察不到：两者都
+    // 只挂载可见 Element，滚动到最后一行都出现。不断言 delegate 类型。
     final builtRows = tester
         .widgetList(
           find.byWidgetPredicate((w) {

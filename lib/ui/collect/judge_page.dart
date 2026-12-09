@@ -691,83 +691,87 @@ class _JudgePageState extends State<JudgePage> {
     // 归属互斥（AC-JDG-3 / UI-JDG-11）：已挂项目的条目不渲染「项目 / 未来可能会 /
     // 垃圾箱」三行，等待行成为末行（不画尾部分隔线）。
     final locked = _mutexLocked;
-    return ListView(
-      key: const Key('judge-choices'),
-      padding: EdgeInsets.zero,
-      children: [
-        _divider(),
-        ChoiceRow(
-          keyName: 'judgeToAction',
-          icon: LucideIcons.circleCheck,
-          iconColor: colors.primary,
-          label: '行动',
-          first: true,
-          selected: choice is ToAction,
-          onTap: () => setState(() => _choice = const ToAction()),
+    // 「项目」行展开时每个已有项目一行，行数随项目数增长：条目收集为构造闭包，
+    // 由 ListView.builder 按需构建（build 纪律，同 actions_page._listView）。
+    final rows = <Widget Function()>[
+      () => _divider(),
+      () => ChoiceRow(
+        keyName: 'judgeToAction',
+        icon: LucideIcons.circleCheck,
+        iconColor: colors.primary,
+        label: '行动',
+        first: true,
+        selected: choice is ToAction,
+        onTap: () => setState(() => _choice = const ToAction()),
+      ),
+      if (!locked)
+        () => ChoiceRow(
+          keyName: 'judgePickProject',
+          icon: LucideIcons.folder,
+          iconColor: colors.custom['success']!,
+          label: '项目',
+          selected: choice is ToProjectAction || choice is ToNewProject,
+          trailing: projectLabel,
+          onTap: () => setState(() => _picking = !_picking),
         ),
-        if (!locked)
-          ChoiceRow(
-            keyName: 'judgePickProject',
-            icon: LucideIcons.folder,
-            iconColor: colors.custom['success']!,
-            label: '项目',
-            selected: choice is ToProjectAction || choice is ToNewProject,
-            trailing: projectLabel,
-            onTap: () => setState(() => _picking = !_picking),
-          ),
-        if (!locked && _picking) ...[
-          ChoiceRow(
-            keyName: 'judgeNewProject',
-            label: '新建项目（以卡片标题命名）',
+      if (!locked && _picking) ...[
+        () => ChoiceRow(
+          keyName: 'judgeNewProject',
+          label: '新建项目（以卡片标题命名）',
+          indent: true,
+          selected: choice is ToNewProject,
+          onTap: () => setState(() {
+            _choice = const ToNewProject();
+            _picking = false;
+          }),
+        ),
+        for (final p in _projects)
+          () => ChoiceRow(
+            keyName: 'judgeProjectOption-${p.id}',
+            label: p.title,
             indent: true,
-            selected: choice is ToNewProject,
+            selected: choice is ToProjectAction && choice.projectID == p.id,
             onTap: () => setState(() {
-              _choice = const ToNewProject();
+              _choice = ToProjectAction(p.id);
               _picking = false;
             }),
           ),
-          for (final p in _projects)
-            ChoiceRow(
-              keyName: 'judgeProjectOption-${p.id}',
-              label: p.title,
-              indent: true,
-              selected: choice is ToProjectAction && choice.projectID == p.id,
-              onTap: () => setState(() {
-                _choice = ToProjectAction(p.id);
-                _picking = false;
-              }),
-            ),
-        ],
-        ChoiceRow(
-          keyName: 'judgeToWaiting',
-          icon: LucideIcons.hourglass,
-          iconColor: colors.custom['warning']!,
-          label: '等待',
-          selected: choice is ToWaiting,
-          last: locked,
-          onTap: () => setState(() => _choice = const ToWaiting()),
-        ),
-        if (!locked)
-          ChoiceRow(
-            keyName: 'judgeToSomeday',
-            icon: LucideIcons.sparkles,
-            iconColor: colors.custom['someday']!,
-            label: '未来可能会',
-            selected: choice is ToSomeday,
-            onTap: () => setState(() => _choice = const ToSomeday()),
-          ),
-        if (!locked)
-          ChoiceRow(
-            keyName: 'judgeToTrash',
-            icon: LucideIcons.trash,
-            iconColor: colors.destructive,
-            label: '垃圾箱',
-            danger: true,
-            selected: choice is ToTrash,
-            last: true,
-            onTap: () => setState(() => _choice = const ToTrash()),
-          ),
       ],
+      () => ChoiceRow(
+        keyName: 'judgeToWaiting',
+        icon: LucideIcons.hourglass,
+        iconColor: colors.custom['warning']!,
+        label: '等待',
+        selected: choice is ToWaiting,
+        last: locked,
+        onTap: () => setState(() => _choice = const ToWaiting()),
+      ),
+      if (!locked)
+        () => ChoiceRow(
+          keyName: 'judgeToSomeday',
+          icon: LucideIcons.sparkles,
+          iconColor: colors.custom['someday']!,
+          label: '未来可能会',
+          selected: choice is ToSomeday,
+          onTap: () => setState(() => _choice = const ToSomeday()),
+        ),
+      if (!locked)
+        () => ChoiceRow(
+          keyName: 'judgeToTrash',
+          icon: LucideIcons.trash,
+          iconColor: colors.destructive,
+          label: '垃圾箱',
+          danger: true,
+          selected: choice is ToTrash,
+          last: true,
+          onTap: () => setState(() => _choice = const ToTrash()),
+        ),
+    ];
+    return ListView.builder(
+      key: const Key('judge-choices'),
+      padding: EdgeInsets.zero,
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](),
     );
   }
 

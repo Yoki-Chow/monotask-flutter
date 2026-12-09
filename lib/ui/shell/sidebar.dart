@@ -472,19 +472,20 @@ class _SectionState extends State<_Section> {
                 ),
                 child: Scrollbar(
                   controller: _scrollController,
-                  child: ListView(
+                  // 分区内容（保存的视图、标签）随用户数据增长：ListView.builder，
+                  // itemBuilder 只为布局到的行包节距。shrinkWrap 保持：内容不足
+                  // 五行时滚动区仍收缩到内容高度（UI-SHELL-18）。
+                  child: ListView.builder(
                     key: widget.scrollKey,
                     controller: _scrollController,
                     shrinkWrap: true,
                     padding: EdgeInsets.zero,
+                    itemCount: widget.children.length,
                     // 二级项节距 34 = 行高 32 + 2。
-                    children: [
-                      for (final child in widget.children)
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: child,
-                        ),
-                    ],
+                    itemBuilder: (context, index) => Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: widget.children[index],
+                    ),
                   ),
                 ),
               )

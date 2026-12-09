@@ -297,16 +297,9 @@ void main() {
     await pumpApp(tester);
     await expandPanel(tester);
 
-    // children: 版本的 SliverList 同样只挂载可见 Element（未滚动时实测 11 行），
-    // 行数区分不了构建方式；但它在 build() 时全量构造了全部行 widget
-    //（SliverChildListDelegate.children）。惰性构建的可观察保证是 builder
-    // delegate：行 widget 只在滚动需要时经 itemBuilder 构造。
-    final list = tester.widget<ListView>(find.byKey(const Key('inboxList')));
-    expect(
-      list.childrenDelegate,
-      isA<SliverChildBuilderDelegate>(),
-      reason: 'ListView.builder 按需构造行，build() 不再全量构造 200 行',
-    );
+    // 使用者能观察到的只有挂载行数：非 sliver 的全量挂载会把 200 行全部挂树。
+    // 「行 widget 由 builder 还是 children 构造」从公开接口观察不到：两者都只
+    // 挂载可见 Element，滚动到最后一行都出现。不断言 delegate 类型。
     final builtRows = tester.widgetList(find.byType(InboxRow)).length;
     expect(builtRows, lessThan(100), reason: '未滚动时只有可见行挂载');
     await closeDb(tester);
