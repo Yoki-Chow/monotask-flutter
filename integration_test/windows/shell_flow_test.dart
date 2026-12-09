@@ -9,7 +9,7 @@
 // UI-SHELL-9（Q7：同步状态按钮：绿点 +「仅本地」、悬停手型、点击无动作）。
 // UI-SHELL-6 拖宽段与 UI-SHELL-16/17 内容排列 / 底部操作区（Q8，2026-12-08 落地）。
 // UI-SHELL-6/13 右上文字键「关闭」与 UI-SHELL-16 按钮变体（Q10，2026-12-08 落地）。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module shell
+// 运行：flutter test integration_test\windows\shell_flow_test.dart -d windows，前置环境变量见 README「测试」。
 // 注意：「UI-SHELL-18 + UI-FLT-2 + UI-FLT-3：分区折叠…」与「…内容区上限…」两条按
 // 文件顺序共享隔离库（前一条造 8 标签 + 8 清单视图），单独跑后一条会因缺前置数据失败；
 // 其余测试不依赖前置数据。
@@ -617,7 +617,7 @@ void main() {
     await shot(tester, 'shell-06-detail-closes-inpage');
   });
   /// 在设置页（已进入）造一个标签 / 组 / 子标签（用户路径，
-  /// 地图 tags.md「新建组、子标签、独立标签」）。调用方保持在设置页内连续调用，
+  /// 走新建组、新建子标签、新建独立标签的入口）。调用方保持在设置页内连续调用，
   /// 不要每次重新进设置（push 会叠栈，settingsScroll 会出现多份）。
   Future<void> createTagOnSettings(
     WidgetTester tester, {

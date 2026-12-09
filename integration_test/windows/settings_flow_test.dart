@@ -1,10 +1,9 @@
-// Windows 桌面端设置页取证（verify-monotask-windows 的主驱动面）。
-// 判据来源：docs/features/settings.md（AC-SET-n）、docs/ux/settings.md（UX-SET-n）、
-// docs/ui/windows/settings.md（UI-SET-n：两栏几何、分类项、卡与行、组标签、色值、文案）。
-// 工作包 .trae/prompts/windows-code/03-settings-page.md：PR1 两栏布局 → PR2 返回与搜索
-// → PR3 短枚举换下拉。P8 追加：AC-SET-2（垃圾箱自动清理起算门控）与起算时刻
-// 记法（UX-SET-4）。P5 落地快捷键分类（UI-SET-11/12、UX-SET-10、AC-SET-7/8）。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module settings
+// Windows 桌面端设置页取证。
+// 覆盖的判据编号：AC-SET-n（行为）、UX-SET-n（流程与入口）、
+// UI-SET-n（界面：两栏几何、分类项、卡与行、组标签、色值、文案）。
+// 另覆盖：AC-SET-2（垃圾箱自动清理起算门控）与起算时刻记法（UX-SET-4），
+// 以及快捷键分类（UI-SET-11/12、UX-SET-10、AC-SET-7/8）。
+// 运行：flutter test integration_test\windows\settings_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'dart:math' as math;
 
 import 'package:drift/drift.dart' as drift;
@@ -166,7 +165,7 @@ void main() {
       expect(find.byKey(Key('settings-category-$id')), findsOneWidget);
     }
 
-    // 每次进入设置落在外观（features/settings.md 导航与搜索）
+    // 每次进入设置落在外观
     final appearance = find.byKey(const Key('settings-category-appearance'));
     expect(
       tester
@@ -878,7 +877,7 @@ void main() {
     await db.close();
   });
 
-  // ---- P5 快捷键（docs/ui/windows/settings.md UI-SET-11/12、features AC-SET-7/8）----
+  // ---- 快捷键（UI-SET-11/12、AC-SET-7/8）----
   // 真实 OS 注册在集成测试里生效（main.dart enable 单例）；「App 未聚焦时的物理
   // 按键」驱动不了，触发取证用 debugPostWmHotkey（与 OS 同一投递→派发→回调路径），
   // 物理按键留 Release 人工（地图如实登记）。

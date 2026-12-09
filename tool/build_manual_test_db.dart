@@ -6,7 +6,7 @@
 // 等待、未来可能会、参考资料、带子行动的项目（含已完成子行动）与空项目、
 // 归档（多 kind、多存放天数）、回收站（不同存放天数覆盖「N 天后清除」文案）、
 // 两级标签与挂载、已保存清单视图。
-// 用法（app/flutter 下）：
+// 用法（仓库根目录下）：
 //   dart run tool/build_manual_test_db.dart --to <目标库路径>
 // Windows 上 sqlite3.dll 需在 PATH（如 build\windows\x64\runner\Release）。
 import 'dart:convert';

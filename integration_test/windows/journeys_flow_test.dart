@@ -1,12 +1,11 @@
-// Windows 桌面端跨模块旅程取证（P13 流程测试补全工作包）。
-// 按 docs/features/journeys.md 串联 7 条旅程：GTD 主环、循环行动的一生、
+// Windows 桌面端跨模块旅程取证。
+// 串联 7 条旅程：GTD 主环、循环行动的一生、
 // 删除到清除、批量完成与整批撤销、标签的传播、恢复到收集与原路恢复、
 // 离线全程（本机段）。旅程共享同一个隔离库、按文件内顺序执行，每条旅程
 // 用「旅程-」前缀的独有标题造数，互不撞名。purge 门控（源码只落文案，
-// boxes.md Gotchas）与同步传播（设备未配对）不在测试内，结论在 report
-// 与总表按 FAIL / BLOCKED 记。驱动序列来自各模块 flow test 已落地的写法。
-// 配方：.trae/skills/verify-monotask-windows/features/journeys.md。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module journeys
+// 没有检查）与同步传播（设备未配对）不在测试内。驱动序列来自各模块
+// flow test 已落地的写法。
+// 运行：flutter test integration_test\windows\journeys_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Variable, Value;
@@ -311,7 +310,7 @@ void main() {
     expect(find.byKey(const Key('inboxList')), findsNothing, reason: '收件箱清空');
     await waitFor(tester, find.text('收件箱已清空'), reason: '收集页空态');
 
-    // kind / status 迁移符合 contracts/schema.md。
+    // 断言旅程结束时 kind / status 的终态。
     final milk = await rowOf(milkId);
     expect(milk.kind, Kind.action, reason: '旅程-买牛奶 inbox → action');
     expect(milk.status, Status.active);
@@ -497,8 +496,8 @@ void main() {
     await db1.close();
     expect(tomb, hasLength(1), reason: '物理清除留 tombstone');
     await shot(tester, 'journeys-08-purge-due');
-    // purge 门控（配对设备确认后才物理清除）：源码只有文案没有检查（boxes.md
-    // Gotchas），无可断言控件，本旅程不取证，结论按 FAIL 记入 report 总表。
+    // purge 门控（配对设备确认后才物理清除）：源码只有文案没有检查，
+    // 无可断言控件，本旅程不取证。
   });
 
   testWidgets('旅程-批量完成与整批撤销：窗口内整批撤销回未完成，提交后撤销走补偿逐条反向迁移，退出多选后入口消失', (
@@ -783,7 +782,7 @@ void main() {
     expect(await pollStatus(offlineId, 'active'), 'active');
     await goNav(tester, 'nav-item-2', 'collect');
     expectLocalOnly();
-    // 断网与之后的同步属 OS 能力 + 通道未实现，BLOCKED（data-sync.md Gotchas）；
+    // 断网与之后的同步属 OS 能力 + 通道未实现，本旅程不取证；
     // App 无网络依赖，不改网络状态走完全程等价于离线。
     await shot(tester, 'journeys-15-offline-end-to-end');
   });

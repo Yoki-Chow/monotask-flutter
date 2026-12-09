@@ -5,8 +5,7 @@
 // AC-PRJ-7 / AC-PRJ-8 / UX-PRJ-7 / UI-PRJ-5（子行动完成撤销窗口：自动归档与手动归档）、
 // AC-PRJ-6 / UX-PRJ-9（显示已完成开启时已结清子行动列出与点圈撤销）、
 // UX-PRJ-10 / UI-PRJ-8（页内搜索）。
-// 配方：.trae/skills/verify-monotask-windows/features/projects.md。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module projects
+// 运行：flutter test integration_test\windows\projects_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/domain/enums.dart';

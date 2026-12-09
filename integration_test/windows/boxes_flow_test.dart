@@ -1,10 +1,10 @@
-// Windows 桌面端沉淀页取证（P6 删除确认工作包 + P8 回收站恢复与自动清理工作包）。
-// P6：AC-BOX-4（回收站列表入口仅沉淀一处；每个条目的详情面板都有「移到回收站」）、
+// Windows 桌面端沉淀页取证。
+// AC-BOX-4（回收站列表入口仅沉淀一处；每个条目的详情面板都有「移到回收站」）、
 // UX-BOX-12（详情面板「移到回收站」出确认对话框，取消不变、确认进回收站）、
 // UI-SHELL-6（归档行可打开详情面板）+ UI-SHELL-16（归档详情也有删除键）。
-// P8：AC-BOX-7/8/9 + UX-BOX-7（恢复回原处、随项目级联、单独删除的不跟随）、
+// AC-BOX-7/8/9 + UX-BOX-7（恢复回原处、随项目级联、单独删除的不跟随）、
 // AC-BOX-6（自动清理起算门控）。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module boxes
+// 运行：flutter test integration_test\windows\boxes_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:drift/drift.dart' as drift;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';

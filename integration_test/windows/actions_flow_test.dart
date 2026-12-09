@@ -1,4 +1,4 @@
-// Windows 桌面端行动页取证（P7 行动页规格对齐 + P6 删除确认 + P9 撤销窗口工作包）。
+// Windows 桌面端行动页取证。
 // 覆盖判据：UI-ACT-6（完成态样式与「撤销完成」语义）、UI-ACT-16（已等 N 天）、
 // UI-ACT-17（详情面板项目行）、UI-ACT-18（详情面板循环行）、UX-ACT-7（循环设置）、
 // UX-ACT-9（进入多选即全选）、UX-ACT-10（「删除所选」先出确认对话框），
@@ -6,8 +6,8 @@
 // AC-ACT-6 的撤销段与提交段、UX-ACT-3/4（撤销窗口）、AC-ACT-9 的整批撤销段、
 // UX-ACT-11（退出多选 / 切模块 / 重启后不可撤销）、UI-ACT-7（整批撤销条）、
 // AC-ACT-4（spawnedFromID 前驱指针）与循环行整批撤销的序列规则补偿。
-// 其余行动页判据（日程视图、批量移动 / 日程 / 标签、搜索等）的配方见地图 features/actions.md，尚未落地。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module actions
+// 其余行动页判据（日程视图、批量移动 / 日程 / 标签、搜索等）尚未落地。
+// 运行：flutter test integration_test\windows\actions_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1177,7 +1177,7 @@ void main() {
     expect(
       inRoute('actions', find.textContaining('上一次')),
       findsNothing,
-      reason: '重启后整批撤销条不在：撤销状态只在内存（工作包实验）',
+      reason: '重启后整批撤销条不在：撤销状态只在内存',
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await settle(tester);
@@ -1291,7 +1291,7 @@ void main() {
     await shot(tester, 'actions-15-sequence-undo');
   });
 
-  // ---- P12 剩余规格缺口（1）：显示已完成开启档（AC-ACT-7 / UI-ACT-10）----
+  // ---- 显示已完成开启档（AC-ACT-7 / UI-ACT-10）----
 
   testWidgets('AC-ACT-7 + UI-ACT-10：显示已完成开启完成一条行动立即写库并归入「已完成」组，计数随之减少；再撤销条目回未完成、从组消失，归档里同步消失', (
     tester,

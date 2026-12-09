@@ -1,10 +1,10 @@
-// Windows 桌面端收集页取证（verify-monotask-windows 的主驱动面）。
+// Windows 桌面端收集页取证。
 // 驱动真实 main() 起的完整 App：真实窗口、真实文件库（--db= 隔离库）、真实空库种子。
-// 判据来源：docs/features/collect.md（AC-COL-n）、docs/ux/collect.md（UX-COL-n）、
-// docs/ui/windows/collect.md（UI-COL-n：几何、文案、状态矩阵、深浅色）。
+// 覆盖的判据编号：AC-COL-n（行为）、UX-COL-n（流程与入口）、
+// UI-COL-n（界面：几何、文案、状态矩阵、深浅色）。
 // 一个文件 = 一组有序测试：每个 testWidgets 开头 launchApp 重新挂载界面（框架在测试之间
 // 重置 widget 树），隔离库保留，库里的状态跨测试延续，所以测试顺序即用户旅程顺序。
-// 运行：.trae\skills\verify-monotask-windows\scripts\verify.ps1 drive -Module collect
+// 运行：flutter test integration_test\windows\collect_flow_test.dart -d windows，前置环境变量见 README「测试」。
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
@@ -57,7 +57,7 @@ void main() {
     await shot(tester, 'collect-01-seeded');
   });
 
-  // 2026-12-06 已确认（docs/ux/collect.md UX-COL-4）：常规启动一律不自动展开录入，
+  // 2026-12-06 已确认（UX-COL-4）：常规启动一律不自动展开录入，
   // 新库和上次展开过都一样；2026-12-07 落地（启动一律收起、收起状态不再持久化）。
   testWidgets('UX-COL-4：常规启动不自动展开录入（新库与上次展开过都一律收起）', (tester) async {
     await launchApp(tester);
@@ -187,8 +187,7 @@ void main() {
       findsOneWidget,
       reason:
           'UI-SHELL-8：持有焦点的控件消失后快捷键照样生效（2026-12-07 落地：'
-          '壳层根 FocusScope 让焦点不落到壳层之外）。2026-12-06 实机复现过失效，'
-          '取证与实验见 features/collect.md Gotchas',
+          '壳层根 FocusScope 让焦点不落到壳层之外）。2026-12-06 实机复现过失效',
     );
   });
 
@@ -310,7 +309,7 @@ void main() {
     await shot(tester, 'collect-04-continuous-on');
   });
 
-  // ---- UI 判据（docs/ui/windows/collect.md）：几何、文案、状态矩阵、深浅色 ----
+  // ---- UI 判据：几何、文案、状态矩阵、深浅色 ----
   // 几何用 getSize / getRect，色值读 routeColors（ShadTheme 的 colorScheme），文案限定在路由根内。
 
   testWidgets('UI-COL-1：页头几何：标题 28 号字，搜索框 260x32，「快速入口」「开始判断 N」顶栏控件高 32 且贴内容右缘', (

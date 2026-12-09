@@ -31,7 +31,7 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_BUILD=${FLUTT
 target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 
 # MSVC defaults to the system codepage for source without a BOM, which misreads
-# UTF-8 Chinese window titles as GBK on zh-CN Windows (see DECISIONS.md).
+# UTF-8 Chinese window titles as GBK on zh-CN Windows.
 target_compile_options(${BINARY_NAME} PRIVATE "/utf-8")
 
 # Add dependency libraries and include directories. Add any application-specific

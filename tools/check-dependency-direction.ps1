@@ -1,5 +1,5 @@
 # check-dependency-direction.ps1
-# Enforce the dependency-direction rule (.trae/skills/principle-dependency-direction):
+# Enforce the dependency direction rule (README.md, section "分层规则"):
 #   - db/, domain/, platform/, notifications/ must not import ui/ (main.dart is the
 #     composition root and is exempt; db/ <-> domain/ mutual is by design).
 #   - ui/<feature>/ must not import another feature directory.

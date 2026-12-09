@@ -1,10 +1,10 @@
 // ignore_for_file: file_names
-// P1 数据层：迁移与备份（AC-SYNC-7，docs/features/data-sync.md「迁移」两条取证）。
+// 数据层：迁移与备份（AC-SYNC-7 的两条取证）。
 // 真实 main() + `--db=` 隔离库。Preconditions: 全新隔离库；第 1 条测试把它预置成
 // schema v2 旧库并直写 4 条旧数据（前置直写，非用户路径：迁移验证必须有历史数据），
 // 第 2 条测试在迁移后的库上继续，第 3 条测试用独立 WAL 库做备份实验，不碰主隔离库。
 // Q7 追加末条：UX-SYNC-3 + UI-SHELL-9 点同步状态按钮（无动作），不依赖前面前置。
-// 文件名带连字符：drive -Module data-sync 按 <模块>_flow_test.dart 找文件。
+// 文件名带连字符，与模块名 data-sync 保持一致：<模块>_flow_test.dart。
 import 'dart:io';
 
 import 'package:flutter/widgets.dart';
