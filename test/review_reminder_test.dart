@@ -3,7 +3,6 @@
 // shouldRemindNow 是纯函数，用显式 now 逐条覆盖触发规则；
 // ReviewReminder 用内存库 + 假通道，覆盖启动检查、提交内容、同天去重、
 // reviewNextAt 物化与点击回调接线（UI-REV-10 / UX-REV-8 的主机侧半程）。
-import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:monotask/db/app_database.dart';
 import 'package:monotask/domain/review_cycle.dart';
@@ -245,12 +244,20 @@ void main() {
     late AppDatabase db;
     late _FakeChannel channel;
     late ReviewReminder reminder;
+    // 注入的诊断日志出口：收集 ReviewReminder 经 log sink 写出的每一行。
+    final logs = <String>[];
     DateTime now = DateTime.now();
 
     setUp(() {
+      logs.clear();
       db = AppDatabase.memory();
       channel = _FakeChannel();
-      reminder = ReviewReminder(db: db, channel: channel, now: () => now);
+      reminder = ReviewReminder(
+        db: db,
+        channel: channel,
+        log: logs.add,
+        now: () => now,
+      );
     });
 
     tearDown(() async {
@@ -318,19 +325,13 @@ void main() {
     });
 
     test('轮询单次失败：先记录错误再吞掉，轮询不中断（issue #96）', () async {
-      final logs = <String>[];
-      final originalDebugPrint = debugPrint;
-      debugPrint = (String? message, {int? wrapWidth}) {
-        if (message != null) logs.add(message);
-      };
-      addTearDown(() => debugPrint = originalDebugPrint);
-
       await db.metaSet('reviewNotify', '1');
       await db.metaSet('reviewLastAt', '${at(8, 10)}');
       now = todayAt(10);
       final broken = ReviewReminder(
         db: db,
         channel: _ThrowingChannel(StateError('通知通道故障')),
+        log: logs.add,
         now: () => now,
       );
 
@@ -340,7 +341,8 @@ void main() {
       // issue #96：吞之前必须先记录（带错误与时间），不得静默。
       expect(logs, hasLength(1), reason: '吞掉前必须先记录错误（issue #96）');
       expect(logs.single, contains('通知通道故障'));
-      expect(logs.single, contains('2026-'), reason: '日志要带时间');
+      // 期望的年份取注入时钟（issue #117）：不写死，跨年不假红。
+      expect(logs.single, contains('${now.year}-'), reason: '日志要带时间');
     });
 
     test('发送与盖戳之间中断：重跑检查同日不重发（issue #95）', () async {
@@ -352,6 +354,7 @@ void main() {
       final interrupted = ReviewReminder(
         db: stampy,
         channel: channel,
+        log: logs.add,
         now: () => now,
       );
 
@@ -371,6 +374,7 @@ void main() {
       final broken = ReviewReminder(
         db: db,
         channel: _ThrowingChannel(StateError('通知通道故障')),
+        log: logs.add,
         now: () => now,
       );
       await expectLater(broken.checkOnce(), throwsA(anything));
@@ -381,7 +385,12 @@ void main() {
       );
 
       // 通道恢复后的下次检查重试发送并盖戳。
-      final healed = ReviewReminder(db: db, channel: channel, now: () => now);
+      final healed = ReviewReminder(
+        db: db,
+        channel: channel,
+        log: logs.add,
+        now: () => now,
+      );
       await healed.checkOnce();
       expect(channel.calls, 1, reason: '发送失败后下次检查要重试');
       expect(await db.metaGet('reviewNotifyLastSentAt'), isNotNull);

@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import '../db/app_database.dart';
 import 'app_clock.dart';
@@ -64,11 +64,16 @@ class ReviewReminder {
   ReviewReminder({
     required this.db,
     required this.channel,
+    required this.log,
     DateTime Function()? now,
   }) : now = now ?? appNow;
 
   final AppDatabase db;
   final ReviewNotificationChannel channel;
+
+  /// 诊断日志出口（轮询吞错前的记录）。组合根（main.dart）接 debugPrint，
+  /// 测试注入收集器；domain 层不依赖 Flutter，自己不选输出通道。
+  final void Function(String) log;
   final DateTime Function() now;
 
   Timer? _timer;
@@ -96,12 +101,12 @@ class ReviewReminder {
 
   /// 计时回调：与 [checkOnce] 同一条检查，但轮询语境下单次失败只吞掉不
   /// 中断（轮询在 App 生命周期内持续运行，一次失败不能停掉之后的提醒）。
-  /// 吞之前先经 debugPrint 记录错误与时间（issue #96：吞错不得静默）。
+  /// 吞之前先经 [log] 记录错误与时间（issue #96：吞错不得静默）。
   /// 标注 @visibleForTesting 是给测试一条直接触发吞错路径的接缝。
   @visibleForTesting
   Future<void> pollTick() {
     return _check().catchError((Object error) {
-      debugPrint('${now()} [review-reminder] 轮询检查失败，已忽略并继续轮询: $error');
+      log('${now()} [review-reminder] 轮询检查失败，已忽略并继续轮询: $error');
     });
   }
 

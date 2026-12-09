@@ -152,8 +152,10 @@ Future<BootstrapResult> bootstrapApp({
 
   // 到期提醒通知（review.md「到期提醒通知」）：启动补发检查先于首帧（await，
   // AC-SET-9 首次启动补发），运行中每分钟检查当天 9:00 到点。
+  // 轮询吞错前的记录走 debugPrint，与本文件其余启动日志同一个出口。
   final effectiveReminder =
-      reminder ?? ReviewReminder(db: db, channel: LocalNotifierChannel());
+      reminder ??
+      ReviewReminder(db: db, channel: LocalNotifierChannel(), log: debugPrint);
   try {
     await effectiveReminder.checkOnce();
   } on Object catch (e) {
