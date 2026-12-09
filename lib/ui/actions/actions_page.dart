@@ -3,12 +3,14 @@ import 'dart:async';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/widgets.dart';
 import 'package:shadcn_ui/shadcn_ui.dart';
+import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../../db/app_database.dart';
 import '../../domain/app_clock.dart';
 import '../../domain/enums.dart';
 import '../../domain/tag_service.dart';
 import '../../domain/transition.dart';
+import '../../platform/app_log.dart';
 import '../shared/action_row.dart';
 import '../shared/controls.dart';
 import '../shared/dialogs.dart';
@@ -25,6 +27,11 @@ import 'schedule_view.dart';
 enum _View { list, schedule }
 
 enum _Scope { actions, waiting }
+
+/// 本页已处理的失败（issue #98）：只接可预期的两类——SqliteException（库锁、IO、约束）
+/// 与 StateError（TransitionService / TagService 的契约错误、库已关闭）。其余类型不接，
+/// 上抛给全局钩子（#124）记 SEVERE。用户看到 toast 或结果点名的记 WARNING。
+final _log = Logger('ui.actions');
 
 /// 撤销窗口内的一条完成（actions.md complete-hold）：只改界面不写库，
 /// 3 秒计时到提交点才落库。撤销 = 取消计时并丢弃，条目回未完成，仍无写入。
@@ -129,7 +136,7 @@ class _ActionsPageState extends State<ActionsPage> {
   List<TaskItem>? _items;
   Object? _loadError;
   StreamSubscription<List<TaskItem>>? _itemsSub;
-  final List<StreamSubscription<dynamic>> _subs = [];
+  final List<StreamSubscription<Object?>> _subs = [];
   Map<String, List<Tag>> _tagsByItem = {};
 
   /// 全库标签（UI-TAG-5：行尾子标签 chip 拼 `#组名/标签名` 全路径）。
@@ -299,9 +306,14 @@ class _ActionsPageState extends State<ActionsPage> {
           });
         },
       );
-    } catch (e) {
+    } on SqliteException catch (e, s) {
       _loadError = e;
       _items = null;
+      _log.warning('行动列表建流失败，显示加载失败态', e, s);
+    } on StateError catch (e, s) {
+      _loadError = e;
+      _items = null;
+      _log.warning('行动列表建流失败，显示加载失败态', e, s);
     }
     _resubscribeSettled();
   }
@@ -417,7 +429,11 @@ class _ActionsPageState extends State<ActionsPage> {
       for (final id in ids) {
         await op(id);
       }
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('批量操作失败，已弹重试提示（${ids.length} 条）', e, s);
+      _showSaveError(() => _batch(op));
+    } on StateError catch (e, s) {
+      _log.warning('批量操作失败，已弹重试提示（${ids.length} 条）', e, s);
       _showSaveError(() => _batch(op));
     }
     if (mounted) _exitMultiSelect();
@@ -464,8 +480,12 @@ class _ActionsPageState extends State<ActionsPage> {
         } else {
           await _ts.undoComplete(id);
         }
-      } catch (_) {
+      } on SqliteException catch (e, s) {
         skipped.add(id);
+        _log.warning('撤销整批完成时一条失败，已在结果里点名：$id', e, s);
+      } on StateError catch (e, s) {
+        skipped.add(id);
+        _log.warning('撤销整批完成时一条失败，已在结果里点名：$id', e, s);
       }
     }
     if (!mounted) return;
@@ -516,7 +536,11 @@ class _ActionsPageState extends State<ActionsPage> {
     try {
       await _completeWithArchivePolicy(id);
       if (mounted) setState(() => _pending.remove(id));
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('完成行动在提交点写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _commitHold(id));
+    } on StateError catch (e, s) {
+      _log.warning('完成行动在提交点写库失败，已弹重试提示：$id', e, s);
       _showSaveError(() => _commitHold(id));
     }
   }
@@ -567,7 +591,11 @@ class _ActionsPageState extends State<ActionsPage> {
       } else {
         await _ts.undoComplete(id);
       }
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('撤销完成写库失败，已弹重试提示：$id', e, s);
+      _showSaveError(() => _undoSettled(id));
+    } on StateError catch (e, s) {
+      _log.warning('撤销完成写库失败，已弹重试提示：$id', e, s);
       _showSaveError(() => _undoSettled(id));
     }
   }
@@ -579,7 +607,11 @@ class _ActionsPageState extends State<ActionsPage> {
     setState(() => _showCompleted = value);
     try {
       await widget.db.metaSet('showCompleted', value ? '1' : '0');
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('保存「显示已完成」开关失败，已弹重试提示', e, s);
+      _showSaveError(() => _toggleShowCompleted(value));
+    } on StateError catch (e, s) {
+      _log.warning('保存「显示已完成」开关失败，已弹重试提示', e, s);
       _showSaveError(() => _toggleShowCompleted(value));
     }
   }
@@ -690,7 +722,11 @@ class _ActionsPageState extends State<ActionsPage> {
   Future<void> _createAction(String title) async {
     try {
       await widget.db.createItem(kind: Kind.action, title: title);
-    } catch (_) {
+    } on SqliteException catch (e, s) {
+      _log.warning('新建行动写库失败，已弹重试提示', e, s);
+      _showSaveError(() => _createAction(title));
+    } on StateError catch (e, s) {
+      _log.warning('新建行动写库失败，已弹重试提示', e, s);
       _showSaveError(() => _createAction(title));
     }
   }
